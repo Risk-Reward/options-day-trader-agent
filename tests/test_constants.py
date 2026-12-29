@@ -61,16 +61,16 @@ class TestTimeConstants:
         assert MARKET_CLOSE == time(15, 30)
 
     def test_pre_market_start_time(self):
-        """Verify pre-market start time is 08:45."""
-        assert PRE_MARKET_START_TIME == time(8, 45)
+        """Verify pre-market start time is 09:00."""
+        assert PRE_MARKET_START_TIME == time(9, 0)
 
     def test_square_off_time_obj(self):
         """Verify square-off time object is 15:00."""
         assert SQUARE_OFF_TIME_OBJ == time(15, 0)
 
     def test_pre_market_start_str(self):
-        """Verify pre-market start string is '08:45'."""
-        assert PRE_MARKET_START_STR == "08:45"
+        """Verify pre-market start string is '09:00'."""
+        assert PRE_MARKET_START_STR == "09:00"
 
     def test_square_off_time_str(self):
         """Verify square-off time string is '15:00'."""

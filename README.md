@@ -15,10 +15,12 @@ root_agent (SequentialAgent: "daily_session")
 │
 ├── trading_loop (LoopAgent)
 │     ├── trader_agent (LlmAgent)      → all tools, primary trading brain
-│     │     before_tool_callback: risk_manager
+│     │     tool callbacks: RiskManager
 │     └── loop_controller (BaseAgent)  → time/P&L check, adaptive sleep
 │
-└── eod_agent (LlmAgent)              → square off, diary write, summary
+├── square_off (BaseAgent)           → closes every open position, no LLM
+│
+└── eod_agent (LlmAgent)              → diary write, summary
 ```
 
 ## Tech Stack
@@ -74,6 +76,7 @@ broker:
 guardrails:
   max_daily_loss: 5000
   max_open_positions: 2
+  max_lots_per_order: 1
   square_off_time: "15:00"
 mode: "paper"   # paper | live
 ```
@@ -140,6 +143,7 @@ odta/
 |------|-------|
 | Max daily loss | Rs 5,000 |
 | Max open positions | 2 |
+| Max lots per order | 1 |
 | Square off time | 3:00 PM IST |
 | Banned securities | Enforced |
 

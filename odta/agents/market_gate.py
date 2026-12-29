@@ -6,8 +6,9 @@ from typing import AsyncGenerator
 
 from google.adk.agents import BaseAgent
 from google.adk.agents.invocation_context import InvocationContext
-from google.adk.events import Event, EventActions
+from google.adk.events import Event
 
+from odta.agents.messages import text_content
 from odta.constants import (
     IST,
     MARKET_OPEN,
@@ -22,7 +23,8 @@ class MarketGateAgent(BaseAgent):
 
     Runs AFTER pre-market pipeline, BEFORE trading loop.
     Sleeps until market opens (9:15 AM), then allows execution to proceed.
-    If market is closed or it's weekend, escalates immediately to skip trading.
+    If market is closed or it's weekend, it returns at once. SequentialAgent ignores
+    escalate, so the loop controller is what keeps the trader from running then.
     """
 
     async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
@@ -34,8 +36,7 @@ class MarketGateAgent(BaseAgent):
         if current_weekday in (SATURDAY, SUNDAY):
             yield Event(
                 author=self.name,
-                actions=EventActions(escalate=True),
-                content="Weekend detected. Skipping trading session.",
+                content=text_content("Weekend detected. Skipping trading session."),
             )
             return
 
@@ -43,8 +44,7 @@ class MarketGateAgent(BaseAgent):
         if current_time_obj > MARKET_CLOSE:
             yield Event(
                 author=self.name,
-                actions=EventActions(escalate=True),
-                content=f"Market closed (current time: {now.strftime('%H:%M')} > 15:30). Skipping trading session.",
+                content=text_content(f"Market closed (current time: {now.strftime('%H:%M')} > 15:30). Skipping trading session."),
             )
             return
 
@@ -57,8 +57,8 @@ class MarketGateAgent(BaseAgent):
 
             yield Event(
                 author=self.name,
-                content=f"Market opens at 09:15. Current time: {now.strftime('%H:%M')}. "
-                        f"Waiting {int(seconds_until_open)} seconds...",
+                content=text_content(f"Market opens at 09:15. Current time: {now.strftime('%H:%M')}. "
+                        f"Waiting {int(seconds_until_open)} seconds..."),
             )
 
             # Sleep until market opens
@@ -66,11 +66,11 @@ class MarketGateAgent(BaseAgent):
 
             yield Event(
                 author=self.name,
-                content="Market is now open. Proceeding to trading loop.",
+                content=text_content("Market is now open. Proceeding to trading loop."),
             )
         else:
             # Market is already open
             yield Event(
                 author=self.name,
-                content=f"Market is open (current time: {now.strftime('%H:%M')}). Proceeding to trading loop.",
+                content=text_content(f"Market is open (current time: {now.strftime('%H:%M')}). Proceeding to trading loop."),
             )

@@ -203,7 +203,7 @@ class TestGuardrailsConfig:
         assert guardrails.max_daily_loss == 5000
         assert guardrails.max_open_positions == 2
         assert guardrails.square_off_time == "15:00"
-        assert guardrails.pre_market_start == "08:45"
+        assert guardrails.pre_market_start == "09:00"
 
 
 class TestConfigValidation:

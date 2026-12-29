@@ -6,12 +6,14 @@ from odta.constants import (
     StateKeys,
     DEFAULT_MAX_DAILY_LOSS,
     DEFAULT_MAX_OPEN_POSITIONS,
+    DEFAULT_MAX_LOTS_PER_ORDER,
     SQUARE_OFF_TIME_STR,
 )
 
 
 def trader_instruction(context: ReadonlyContext) -> str:
     state = context.state
+    max_lots = state.get(StateKeys.APP_MAX_LOTS_PER_ORDER, DEFAULT_MAX_LOTS_PER_ORDER)
     now = datetime.now(IST)
 
     mode = state.get(StateKeys.APP_MODE, "paper")
@@ -92,17 +94,14 @@ Watchlist: {watchlist}
    - Call log_decision after EVERY significant action (entry, exit, skip, analysis)
    - Include your reasoning - this powers the workflow visualizer
 
-5. **State Updates:**
-   After each cycle, update these session state variables:
-   - daily_pnl: current realized + unrealized P&L
-   - open_positions_count: number of open positions
-   - monitoring_interval: seconds until next check
-     - No positions, scanning: 300 (5 min)
-     - Position open, in profit: 180 (3 min)
-     - Position near stop-loss: 60 (1 min)
-     - P&L approaching daily limit: 60 (1 min)
-     - Last 30 min before square-off: 60 (1 min)
-   - phase: current phase (planning / execution / monitoring)
+=== ORDERS ===
+- Set exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET or LIMIT.
+- Quantity is in shares: use lot_size from fno_stocks. Max {max_lots} lot(s) per order.
+- To exit, SELL the full quantity you hold. Exits are never blocked by the limits above.
+- Selling to open, adding to a position, and GTT rules are rejected.
+- There are no resting stop-loss orders. Watch your stop level and exit yourself.
+- P&L, position count and paper fills are recorded by the system, not by you.
+- All positions are closed automatically at {square_off} IST or at the loss limit.
 
 === TRADING PRINCIPLES ===
 - Risk management is your #1 priority. Preserve capital.

@@ -4,6 +4,7 @@ import yaml
 from odta.constants import (
     DEFAULT_MAX_DAILY_LOSS,
     DEFAULT_MAX_OPEN_POSITIONS,
+    DEFAULT_MAX_LOTS_PER_ORDER,
     SQUARE_OFF_TIME_STR,
     PRE_MARKET_START_STR,
 )
@@ -24,6 +25,7 @@ class BrokerConfig(BaseModel):
 class GuardrailsConfig(BaseModel):
     max_daily_loss: int = DEFAULT_MAX_DAILY_LOSS
     max_open_positions: int = DEFAULT_MAX_OPEN_POSITIONS
+    max_lots_per_order: int = DEFAULT_MAX_LOTS_PER_ORDER
     square_off_time: str = SQUARE_OFF_TIME_STR
     pre_market_start: str = PRE_MARKET_START_STR
 

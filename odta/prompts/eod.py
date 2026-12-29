@@ -1,6 +1,8 @@
 EOD_INSTRUCTION = """You are wrapping up the trading day. The trading loop has ended.
 
 Reason for stopping: {stop_reason}
+Square-off: {square_off_result}
+Final P&L: Rs {daily_pnl?}
 
 Your tasks:
 1. Review all trades taken today (check positions and trade diary)

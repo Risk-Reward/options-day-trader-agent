@@ -59,7 +59,9 @@ SQUARE_OFF_TIME_STR = "15:00"
 # ============================================================================
 DEFAULT_MAX_DAILY_LOSS = 5000
 DEFAULT_MAX_OPEN_POSITIONS = 2
+DEFAULT_MAX_LOTS_PER_ORDER = 1
 DEFAULT_MONITORING_INTERVAL = 120  # seconds
+OPEN_POSITION_MONITORING_INTERVAL = 60  # seconds
 
 
 # ============================================================================
@@ -89,6 +91,7 @@ class StateKeys:
     APP_MODE = "app:mode"  # str: "paper" or "live"
     APP_MAX_DAILY_LOSS = "app:max_daily_loss"  # int: Maximum daily loss in rupees
     APP_MAX_OPEN_POSITIONS = "app:max_open_positions"  # int: Maximum concurrent positions
+    APP_MAX_LOTS_PER_ORDER = "app:max_lots_per_order"  # int: Maximum lots in one order
     APP_SQUARE_OFF_TIME = "app:square_off_time"  # str: Time to square off (HH:MM format)
 
     # Runtime state (updated by agents during execution)
@@ -99,6 +102,9 @@ class StateKeys:
     PHASE = "phase"  # str: Current trading phase (e.g., "pre_market", "trading", "eod")
     WATCHLIST = "watchlist"  # list[str] or str: Stocks being monitored
     STOP_REASON = "stop_reason"  # str: Reason why trading loop stopped
+    SQUARE_OFF_RESULT = "square_off_result"  # str: What the forced square-off closed or left open
+    LOOP_STARTED = "loop_started"  # bool: True after the first trading loop check
+    FAILED_CHECKS = "failed_checks"  # int: P&L checks failed in a row
 
 
 # ============================================================================

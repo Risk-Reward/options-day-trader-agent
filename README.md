@@ -29,7 +29,7 @@ root_agent (SequentialAgent: "daily_session")
 |-----------|-----------|
 | Orchestration | Google ADK |
 | LLM | Configurable (any ADK-compatible model) |
-| Broker | Angel One via MCP Server |
+| Broker | Paytm Money (paper only) or Angel One, via MCP server |
 | Database | DuckDB |
 | Indicators | pandas-ta |
 | Charts | mplfinance + Gemini Vision |
@@ -55,10 +55,29 @@ cp .env.example .env
 # Edit .env with your API keys
 ```
 
-### 3. Setup Angel One MCP Server
+### 3. Connect a broker
+
+Set `broker.name` in `config.yaml` to `paytm_money` or `angel_one`.
+
+**Paytm Money** gives live prices with simulated orders. It cannot place real orders.
+
+1. Create an app in the [Paytm Money developer portal](https://developer.paytmmoney.com/). For the redirect address, use your own computer (`http://127.0.0.1:5000/`), because the login token is sent there.
+2. Put the app's key and secret in `.env` as `PAYTM_API_KEY` and `PAYTM_API_SECRET`.
+3. Every trading day, before 09:15, run the login and then start the agent:
 
 ```bash
-git submodule add https://github.com/bhavesh0009/angel-one-mcp-server.git
+python -m odta.broker.paytm.login          # log in, then test the connection
+python -m odta.broker.paytm.login --check  # only test the saved login
+```
+
+Paytm Money has no candle history. The agent records its own candles from live prices, for the main
+indices and every stock with options, so 5 and 15-minute candles exist only for the times it was
+running. Start it before 09:15. The candles, the instrument list and the daily login are kept in
+`.odta` in your home folder.
+
+**Angel One** needs its MCP server:
+
+```bash
 git submodule update --init
 ```
 
@@ -72,6 +91,7 @@ llm:
 database:
   path: "./data/stocks.duckdb"
 broker:
+  name: "paytm_money"   # paytm_money | angel_one
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
   max_daily_loss: 5000

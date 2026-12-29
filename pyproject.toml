@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Options Day Trader Agent - Autonomous AI agent for Indian F&O market"
 requires-python = ">=3.11"
 dependencies = [
-    "google-adk>=0.5.0",
+    "google-adk[mcp]>=1.24",
+    "mcp>=1.24,<2",  # 2.x renamed the server class that both broker servers use
     "google-genai",
     "duckdb>=1.0.0",
     "pandas>=2.0",
@@ -15,6 +16,9 @@ dependencies = [
     "pytz",
     "python-dotenv",
     "mplfinance",
+    "six",  # mplfinance needs it but does not declare it
+    "httpx",
+    "websockets>=14",
 ]
 
 [project.optional-dependencies]

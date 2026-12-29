@@ -1,8 +1,9 @@
 """Market Gate Agent - Prevents trading loop from starting outside market hours."""
 
 import asyncio
+import logging
 from datetime import datetime
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 
 from google.adk.agents import BaseAgent
 from google.adk.agents.invocation_context import InvocationContext
@@ -16,6 +17,9 @@ from odta.constants import (
     SATURDAY,
     SUNDAY,
 )
+from odta.risk.position_book import BrokerError
+
+logger = logging.getLogger("odta")
 
 
 class MarketGateAgent(BaseAgent):
@@ -25,7 +29,12 @@ class MarketGateAgent(BaseAgent):
     Sleeps until market opens (9:15 AM), then allows execution to proceed.
     If market is closed or it's weekend, it returns at once. SequentialAgent ignores
     escalate, so the loop controller is what keeps the trader from running then.
+
+    It connects to the broker before it waits, because the Paytm Money connection records
+    its own candles and must be listening when the market opens.
     """
+
+    book: Any = None
 
     async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
         now = datetime.now(IST)
@@ -48,12 +57,19 @@ class MarketGateAgent(BaseAgent):
             )
             return
 
+        if self.book is not None:
+            try:
+                await self.book.connect()
+            except BrokerError as e:
+                logger.warning("Broker connection failed, the trading loop will retry: %s", e)
+
         # Check 3: Before market open - Wait
         if current_time_obj < MARKET_OPEN:
-            seconds_until_open = (
+            now = datetime.now(IST)  # connecting took some time
+            seconds_until_open = max(0, (
                 datetime.combine(now.date(), MARKET_OPEN) -
-                datetime.combine(now.date(), current_time_obj)
-            ).total_seconds()
+                datetime.combine(now.date(), now.time())
+            ).total_seconds())
 
             yield Event(
                 author=self.name,

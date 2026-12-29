@@ -40,7 +40,7 @@ class ScriptedLlm(BaseLlm):
 
 
 class Day:
-    def __init__(self, tmp_path, monkeypatch, clock, on_sleep=None):
+    def __init__(self, tmp_path, monkeypatch, clock, on_sleep=None, config=None):
         self.price_file = tmp_path / "price"
         self.price_file.write_text("100")
         monkeypatch.setenv("FAKE_BROKER_PRICE_FILE", str(self.price_file))
@@ -56,7 +56,7 @@ class Day:
         for module in ("loop_controller", "market_gate"):
             monkeypatch.setattr(f"odta.agents.{module}.asyncio", fake_asyncio)
 
-        config = AppConfig(
+        config = config or AppConfig(
             llm={"model": "unused"},
             database={"path": "unused"},
             broker={"mcp_server_path": str(Path(__file__).parent / "fake_broker")},

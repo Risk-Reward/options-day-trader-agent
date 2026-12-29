@@ -1,4 +1,5 @@
-# See docs/strategies/nifty_opening_range_breakout.md
+# REJECTED: missed its pass mark on traded option prices. See
+# docs/strategies/nifty_opening_range_breakout.md
 name: nifty_opening_range_breakout
 
 bar_minutes: 5

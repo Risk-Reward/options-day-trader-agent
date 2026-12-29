@@ -1,9 +1,12 @@
+import gzip
+import json
 from datetime import date, datetime, time
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from odta.backtest.build_daily import read_vix
 from odta.backtest.engine import load_minutes, option_trades, spot_trades, summarise
 from odta.backtest.options import Costs, expiry_for, option_price, years_to_expiry
 from odta.backtest.prices import ModelledPrices, TradedPrices, load_index
@@ -203,3 +206,17 @@ def test_trade_limit_per_day():
     minutes = session(40, -300)
     once = run(minutes, CFG.model_copy(update={"max_trades_per_day": 1}))
     assert len(once) == 1 < len(run(minutes))
+
+
+def test_vix_files_decode_from_newest_to_oldest(tmp_path):
+    day = 86_400_000
+    newest = int(pd.Timestamp("2022-01-05 09:15", tz="Asia/Kolkata").timestamp() * 1000)
+    unused = [0, 0, 0]
+    columns = [[newest, day, day], unused, unused, unused, [1500, 100, -50], unused]
+    (tmp_path / "2022.json.gzip").write_bytes(gzip.compress(json.dumps(columns).encode()))
+    vix = read_vix(str(tmp_path))
+    assert vix.to_dict() == {
+        pd.Timestamp("2022-01-03"): 14.5,
+        pd.Timestamp("2022-01-04"): 14.0,
+        pd.Timestamp("2022-01-05"): 15.0,
+    }

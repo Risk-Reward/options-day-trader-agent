@@ -48,7 +48,6 @@ def main() -> None:
         nifty, prices, cfg, Costs(slippage_points=args.slippage), args.lot_size, directions
     )
     print(f"{cfg.name}: Rs after costs, {'modelled' if args.modelled else 'traded'} premiums")
-    years = trades["entry"].dt.year
     early = trades["entry"] < args.split
     for label, part in (
         (f"before {args.split}", trades[early]),
@@ -57,14 +56,15 @@ def main() -> None:
         if len(part):
             print(f"\n{label}\n{pd.Series(summarise(part['net'])).round(2).to_string()}")
 
-    points = spot_trades(nifty, cfg)
     by_year = pd.DataFrame(
         {
-            "option trades": trades.groupby(trades["entry"].dt.year).size(),
-            "option net Rs": trades.groupby(trades["entry"].dt.year)["net"].sum().round(),
-            "index points": points.groupby(points["entry"].dt.year)["points"].sum().round(),
+            "trades": trades.groupby(trades["entry"].dt.year).size(),
+            "net Rs": trades.groupby(trades["entry"].dt.year)["net"].sum().round(),
         }
     )
+    if not filtered and cfg.max_trades_per_day is None:  # spot_trades applies neither
+        points = spot_trades(nifty, cfg)
+        by_year["index points"] = points.groupby(points["entry"].dt.year)["points"].sum().round()
     print("\n" + by_year.to_string())
 
 

@@ -54,11 +54,18 @@ class PositionBook:
         self._tools = None
         self.is_paper = mode == "paper"
 
+    async def connect(self) -> None:
+        """Start the broker server, if it is not running yet."""
+        if self._tools is None:
+            try:
+                self._tools = {t.name: t for t in await self._broker_tools.get_tools()}
+            except Exception as e:
+                raise BrokerError(f"Cannot connect to the broker: {e}") from e
+
     async def call(self, tool_name: str, **args) -> dict:
         """Call a broker tool directly, without going through the LLM."""
+        await self.connect()
         try:
-            if self._tools is None:
-                self._tools = {t.name: t for t in await self._broker_tools.get_tools()}
             response = await self._tools[tool_name].run_async(args=args, tool_context=None)
         except Exception as e:
             raise BrokerError(f"{tool_name} failed: {e}") from e

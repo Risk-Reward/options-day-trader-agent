@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, model_validator
 import yaml
 
 from odta.constants import (
@@ -19,6 +21,8 @@ class DatabaseConfig(BaseModel):
 
 
 class BrokerConfig(BaseModel):
+    name: Literal["angel_one", "paytm_money"] = "angel_one"
+    # Used by angel_one only
     mcp_server_path: str = "./angel-one-mcp-server"
 
 
@@ -36,6 +40,12 @@ class AppConfig(BaseModel):
     broker: BrokerConfig = BrokerConfig()
     guardrails: GuardrailsConfig = GuardrailsConfig()
     mode: str = "paper"
+
+    @model_validator(mode="after")
+    def paytm_money_is_paper_only(self):
+        if self.broker.name == "paytm_money" and self.mode != "paper":
+            raise ValueError("paytm_money supports paper mode only. Set mode to paper.")
+        return self
 
 
 def load_config(path: str = "config.yaml") -> AppConfig:

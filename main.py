@@ -7,6 +7,7 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from odta.broker.paytm import session as paytm_session
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
 from odta.db.schema import initialize_database
@@ -19,6 +20,11 @@ from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
 async def main():
     load_dotenv()
     config = load_config()
+    if config.broker.name == "paytm_money":
+        try:
+            paytm_session.load()
+        except paytm_session.LoginRequired as e:
+            raise SystemExit(str(e))
 
     # Setup logger with timestamped log file
     timestamp = datetime.now(IST).strftime("%Y-%m-%d_%H%M%S")

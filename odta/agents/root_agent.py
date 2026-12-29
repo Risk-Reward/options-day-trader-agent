@@ -1,4 +1,5 @@
 import os
+import sys
 
 from google.adk.agents import SequentialAgent, LoopAgent
 from google.adk.tools.mcp_tool.mcp_toolset import McpToolset, StdioConnectionParams
@@ -17,7 +18,32 @@ from odta.risk.position_book import PositionBook
 
 
 def _build_broker_toolset(config) -> McpToolset:
-    """Connect to Angel One MCP server."""
+    """Connect to the MCP server of the configured broker."""
+    if config.broker.name == "paytm_money":
+        return _build_paytm_toolset(config)
+    return _build_angel_one_toolset(config)
+
+
+def _max_order_quantity(config) -> str:
+    """In shares. The risk manager applies the exact cap per stock."""
+    return str(largest_lot_size() * config.guardrails.max_lots_per_order)
+
+
+def _build_paytm_toolset(config) -> McpToolset:
+    """Paytm Money: real prices, simulated orders. It has no code that sends an order."""
+    return McpToolset(
+        connection_params=StdioConnectionParams(
+            server_params=StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "odta.broker.paytm.server"],
+                env={**os.environ, "MAX_ORDER_QUANTITY": _max_order_quantity(config)},
+            ),
+            timeout=60,
+        ),
+    )
+
+
+def _build_angel_one_toolset(config) -> McpToolset:
     mcp_path = config.broker.mcp_server_path
     is_paper = config.mode == "paper"
 
@@ -30,10 +56,7 @@ def _build_broker_toolset(config) -> McpToolset:
                 env={
                     **os.environ,
                     "DRY_RUN_MODE": "true" if is_paper else "false",
-                    # In shares. The risk manager applies the exact cap per stock.
-                    "MAX_ORDER_QUANTITY": str(
-                        largest_lot_size() * config.guardrails.max_lots_per_order
-                    ),
+                    "MAX_ORDER_QUANTITY": _max_order_quantity(config),
                 },
             )
         ),
@@ -47,7 +70,7 @@ def build_root_agent():
     risk_manager = RiskManager(book, config.guardrails)
 
     pre_market = build_pre_market_agent(config)
-    market_gate = MarketGateAgent(name="market_gate")
+    market_gate = MarketGateAgent(name="market_gate", book=book)
     trader = build_trader_agent(config, broker_tools, risk_manager)
     loop_ctrl = LoopController(
         name="loop_controller",

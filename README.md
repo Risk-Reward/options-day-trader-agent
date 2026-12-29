@@ -15,10 +15,12 @@ root_agent (SequentialAgent: "daily_session")
 │
 ├── trading_loop (LoopAgent)
 │     ├── trader_agent (LlmAgent)      → all tools, primary trading brain
-│     │     before_tool_callback: risk_manager
+│     │     tool callbacks: RiskManager
 │     └── loop_controller (BaseAgent)  → time/P&L check, adaptive sleep
 │
-└── eod_agent (LlmAgent)              → square off, diary write, summary
+├── square_off (BaseAgent)           → closes every open position, no LLM
+│
+└── eod_agent (LlmAgent)              → diary write, summary
 ```
 
 ## Tech Stack
@@ -68,21 +70,30 @@ Edit `config.yaml`:
 llm:
   model: "gemini-3-pro-preview"  # Or any ADK-compatible model
 database:
-  path: "/path/to/stocks.duckdb"
+  path: "./data/stocks.duckdb"
 broker:
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
   max_daily_loss: 5000
   max_open_positions: 2
+  max_lots_per_order: 1
   square_off_time: "15:00"
 mode: "paper"   # paper | live
 ```
 
-### 5. Initialize database
+### 5. Build the market database
 
 ```bash
-python -c "from odta.db.schema import initialize_database; initialize_database('path/to/stocks.duckdb')"
+python -m odta.market_data
 ```
+
+This builds `data/stocks.duckdb` from NSE's public end-of-day files: prices from January 2025
+(adjusted for splits, bonuses and demergers), index levels, lot sizes per expiry month, sectors
+and the F&O ban list. The first run takes several minutes. Run it again at any time to add what
+is new; `main.py` also does this at the start of each trading day. Close the agent first, because
+only one program can write to the database.
+
+NSE offers this data for information and personal use, so do not commit or share the database.
 
 ## Usage
 
@@ -140,6 +151,7 @@ odta/
 |------|-------|
 | Max daily loss | Rs 5,000 |
 | Max open positions | 2 |
+| Max lots per order | 1 |
 | Square off time | 3:00 PM IST |
 | Banned securities | Enforced |
 

@@ -1,4 +1,7 @@
+from datetime import datetime
+
 from google.adk.agents import LlmAgent
+from google.adk.models import LlmResponse
 from google.adk.tools import agent_tool
 
 from odta.tools.sql_agent import query_database
@@ -8,14 +11,15 @@ from odta.tools.market_sentiment import get_market_regime, get_sector_sentiment
 from odta.tools.trade_diary import read_trade_diary, write_trade_diary
 from odta.tools.decision_logger import log_decision
 from odta.tools.charts import generate_chart, generate_index_chart
-from odta.tools.paper_tracker import get_paper_positions, record_paper_trade
+from odta.tools.paper_tracker import get_paper_positions
 from odta.tools.time_helpers import get_current_time
-from odta.risk.callbacks import risk_manager_callback
 from odta.prompts.trader import trader_instruction
+from odta.agents.messages import text_content
 from odta.agents.news import build_news_agent
+from odta.constants import IST
 
 
-def build_trader_agent(config, broker_tools):
+def build_trader_agent(config, broker_tools, risk_manager):
     news_agent = build_news_agent(config)
     news_tool = agent_tool.AgentTool(agent=news_agent)
 
@@ -34,15 +38,23 @@ def build_trader_agent(config, broker_tools):
         news_tool,
     ]
 
-    # Add paper trading tools if in paper mode
+    # Fills are recorded by the risk manager, never by the LLM
     if config.mode == "paper":
-        native_tools.extend([get_paper_positions, record_paper_trade])
+        native_tools.append(get_paper_positions)
+
+    def stop_at_square_off(callback_context, llm_request):
+        """End a long trader turn at square-off time, so that square-off can start."""
+        if datetime.now(IST).strftime("%H:%M") >= config.guardrails.square_off_time:
+            return LlmResponse(content=text_content("Square-off time reached."))
+        return None
 
     return LlmAgent(
         model=config.llm.model,
         name="trader",
         instruction=trader_instruction,
         tools=[broker_tools] + native_tools,
-        before_tool_callback=risk_manager_callback,
+        before_model_callback=stop_at_square_off,
+        before_tool_callback=risk_manager.before_tool,
+        after_tool_callback=risk_manager.after_tool,
         output_key="trader_output",
     )

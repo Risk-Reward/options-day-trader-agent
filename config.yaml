@@ -2,7 +2,7 @@ llm:
   model: "gemini-3-pro-preview"
 
 database:
-  path: "/Users/bhaveshghodasara/Development/price-vol-pattern/data/stocks.duckdb"
+  path: "./data/stocks.duckdb"  # Built by: python -m odta.market_data
 
 broker:
   mcp_server_path: "./angel-one-mcp-server"
@@ -10,6 +10,7 @@ broker:
 guardrails:
   max_daily_loss: 5000
   max_open_positions: 2
+  max_lots_per_order: 1
   # square_off_time and pre_market_start use defaults from constants.py
   # Uncomment below to override:
   # square_off_time: "15:00"

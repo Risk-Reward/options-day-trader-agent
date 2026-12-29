@@ -9,7 +9,11 @@ from odta.agents.market_gate import MarketGateAgent
 from odta.agents.trader import build_trader_agent
 from odta.agents.loop_controller import LoopController
 from odta.agents.eod import build_eod_agent
+from odta.agents.square_off import SquareOffAgent
 from odta.models.config import load_config
+from odta.risk.callbacks import RiskManager
+from odta.risk.instruments import largest_lot_size
+from odta.risk.position_book import PositionBook
 
 
 def _build_broker_toolset(config) -> McpToolset:
@@ -26,8 +30,9 @@ def _build_broker_toolset(config) -> McpToolset:
                 env={
                     **os.environ,
                     "DRY_RUN_MODE": "true" if is_paper else "false",
+                    # In shares. The risk manager applies the exact cap per stock.
                     "MAX_ORDER_QUANTITY": str(
-                        config.guardrails.max_open_positions
+                        largest_lot_size() * config.guardrails.max_lots_per_order
                     ),
                 },
             )
@@ -38,22 +43,29 @@ def _build_broker_toolset(config) -> McpToolset:
 def build_root_agent():
     config = load_config()
     broker_tools = _build_broker_toolset(config)
+    book = PositionBook(broker_tools, config.mode)
+    risk_manager = RiskManager(book, config.guardrails)
 
     pre_market = build_pre_market_agent(config)
     market_gate = MarketGateAgent(name="market_gate")
-    trader = build_trader_agent(config, broker_tools)
-    loop_ctrl = LoopController(name="loop_controller")
+    trader = build_trader_agent(config, broker_tools, risk_manager)
+    loop_ctrl = LoopController(
+        name="loop_controller",
+        guardrails=config.guardrails,
+        risk_manager=risk_manager,
+    )
+    square_off = SquareOffAgent(name="square_off", book=book)
     eod = build_eod_agent(config)
 
-    # Trading loop: trader reasons -> loop_controller checks time & sleeps -> repeat
+    # Trading loop: loop_controller sleeps & checks limits -> trader reasons -> repeat
     trading_loop = LoopAgent(
         name="trading_loop",
-        sub_agents=[trader, loop_ctrl],
-        max_iterations=300,  # safety cap (~10 hours at 2min avg)
+        sub_agents=[loop_ctrl, trader],
+        max_iterations=400,  # safety cap (a full day at the 60s interval is 345)
     )
 
-    # Daily session: pre-market prep -> gate check -> trading loop -> EOD summary
+    # Daily session: pre-market prep -> gate check -> trading loop -> square-off -> EOD summary
     return SequentialAgent(
         name="daily_session",
-        sub_agents=[pre_market, market_gate, trading_loop, eod],
+        sub_agents=[pre_market, market_gate, trading_loop, square_off, eod],
     )

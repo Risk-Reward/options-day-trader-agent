@@ -67,11 +67,20 @@ NEW_TABLES_DDL = [
         pnl DECIMAL(12,2)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS fno_lots (
+        symbol VARCHAR NOT NULL,
+        expiry_month VARCHAR NOT NULL,  -- as in option symbols: FEB26
+        lot_size INTEGER NOT NULL,
+        PRIMARY KEY (symbol, expiry_month)
+    )
+    """,
 ]
 
 SCHEMA_MIGRATIONS = [
     "ALTER TABLE fno_stocks ADD COLUMN IF NOT EXISTS sector VARCHAR",
     "ALTER TABLE fno_stocks ADD COLUMN IF NOT EXISTS industry VARCHAR",
+    "ALTER TABLE paper_positions ADD COLUMN IF NOT EXISTS symbol_token VARCHAR",
 ]
 
 

@@ -44,7 +44,7 @@ daily_session (SequentialAgent)
 │   ├── news_agent → Google Search (isolated, ADK limitation)
 │   └── watchlist_finalizer → Consolidates to 2-5 stocks
 │
-├── trading_loop (LoopAgent, max 300 iterations)
+├── trading_loop (LoopAgent, max 400 iterations)
 │   ├── trader_agent (LlmAgent) → Primary trading brain
 │   │   ├── Tools: broker MCP + native Python tools
 │   │   └── Callback: risk_manager (blocks violations)
@@ -182,20 +182,16 @@ Breaking any link breaks the pipeline.
 
 ### Adding risk guardrail
 
-Edit `odta/risk/callbacks.py` in the `risk_manager_callback` function.
+Edit `odta/risk/callbacks.py` in the `RiskManager` class (`_check_entry`, or `_check_contract` for rules that also apply to exits).
 
 **Pattern:**
 ```python
-def risk_manager_callback(callback_context, tool_name, tool_args):
+async def _check_entry(self, tool_name, call_id, symbol, args, tool_context):
     # ... existing checks ...
 
     # New rule: Check your condition
-    if tool_name in ORDER_TOOLS:
-        if your_violation_condition:
-            return {
-                "status": "REJECTED",
-                "reason": "Clear explanation why this is blocked"
-            }
+    if your_violation_condition:
+        return _reject("Clear explanation why this is blocked")
 
     return None  # Allow if all checks pass
 ```
@@ -206,13 +202,13 @@ def risk_manager_callback(callback_context, tool_name, tool_args):
 def test_new_guardrail_blocks_violation():
     """Risk callback should reject when new rule violated."""
     # Setup mock context with violating state
-    # Call risk_manager_callback
+    # Send an order through the Trader helper
     # Assert rejection dict returned
 
 def test_new_guardrail_allows_valid():
     """Risk callback should allow when rule satisfied."""
     # Setup mock context with valid state
-    # Call risk_manager_callback
+    # Send an order through the Trader helper
     # Assert None returned (allow)
 ```
 
@@ -337,11 +333,11 @@ conn.execute("""
 trader = LlmAgent(
     name="trader",
     tools=[broker_tools] + native_tools,
-    before_tool_callback=risk_manager_callback,  # ← Runs BEFORE tool
+    before_tool_callback=risk_manager.before_tool,  # ← Runs BEFORE tool
 )
 
 # Callback signature
-def risk_manager_callback(ctx, tool_name, tool_args) -> dict | None:
+async def before_tool(self, tool, args, tool_context) -> dict | None:
     # Return None → allow tool execution
     # Return dict → block and return dict as tool result
 ```

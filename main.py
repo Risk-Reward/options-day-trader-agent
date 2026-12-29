@@ -10,6 +10,8 @@ from google.genai import types
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
 from odta.db.schema import initialize_database
+from odta.market_data import MarketDataError, refresh as refresh_market_data
+from odta.risk.instruments import largest_lot_size
 from odta.utils.logger import setup_logger
 from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
 
@@ -29,9 +31,21 @@ async def main():
     print(f"Mode: {config.mode.upper()}")
     print(f"{'='*80}\n")
 
+    # Add the latest prices, lot sizes and ban list from NSE
+    try:
+        result = refresh_market_data(config.database.path)
+        logger.info(f"Market data up to {result['last']}, ban list for {result['ban_date']}")
+        if result["ban_date"] != datetime.now(IST).date():
+            logger.warning("The F&O ban list is not for today. Banned stocks may not be rejected.")
+    except MarketDataError as e:
+        logger.warning(f"Market data was not refreshed, using what is stored: {e}")
+
     # Initialize database (create new tables if needed)
     initialize_database(config.database.path)
     logger.info(f"Database initialized: {config.database.path}")
+
+    if largest_lot_size() == 0:
+        logger.warning("No lot sizes in the database: every order will be rejected.")
 
     # Build agent tree
     root_agent = build_root_agent()
@@ -56,6 +70,7 @@ async def main():
             StateKeys.APP_MODE: config.mode,
             StateKeys.APP_MAX_DAILY_LOSS: config.guardrails.max_daily_loss,
             StateKeys.APP_MAX_OPEN_POSITIONS: config.guardrails.max_open_positions,
+            StateKeys.APP_MAX_LOTS_PER_ORDER: config.guardrails.max_lots_per_order,
             StateKeys.APP_SQUARE_OFF_TIME: config.guardrails.square_off_time,
             StateKeys.DAILY_PNL: 0,
             StateKeys.OPEN_POSITIONS_COUNT: 0,
@@ -77,38 +92,45 @@ async def main():
         ],
     )
 
-    async for event in runner.run_async(
-        user_id="trader",
-        session_id=session.id,
-        new_message=content,
-    ):
-        # Debug: log all events
-        logger.debug(f"Event: author={event.author}, is_final={event.is_final_response()}, has_content={bool(event.content)}")
+    try:
+        async for event in runner.run_async(
+            user_id="trader",
+            session_id=session.id,
+            new_message=content,
+        ):
+            # Debug: log all events
+            logger.debug(f"Event: author={event.author}, is_final={event.is_final_response()}, has_content={bool(event.content)}")
 
-        # Log all agent outputs
-        if event.content and event.content.parts:
-            for part in event.content.parts:
-                if hasattr(part, "text") and part.text:
-                    full_text = part.text
-                    # Print full text to console
-                    print(f"\n{'='*80}\n[{event.author}]\n{'='*80}")
-                    print(full_text)
-                    print('='*80 + '\n')
-                    # Log full text to file for complete audit trail
-                    logger.info(f"[{event.author}] {full_text}")
+            # Log all agent outputs
+            if event.content and event.content.parts:
+                for part in event.content.parts:
+                    if hasattr(part, "text") and part.text:
+                        full_text = part.text
+                        # Print full text to console
+                        print(f"\n{'='*80}\n[{event.author}]\n{'='*80}")
+                        print(full_text)
+                        print('='*80 + '\n')
+                        # Log full text to file for complete audit trail
+                        logger.info(f"[{event.author}] {full_text}")
 
-        # Only break when the root agent (daily_session) completes
-        # Not when individual sub-agents finish
-        if event.is_final_response():
-            if event.author == "daily_session":
-                print(f"\n=== ODTA Day Complete | Final output from: {event.author} ===")
-                if event.content and event.content.parts:
-                    final_text = event.content.parts[0].text
-                    print(final_text)
-                    logger.info(f"Final: {final_text}")
-                break
-            else:
-                logger.info(f"Sub-agent {event.author} completed, continuing to next agent...")
+            # Only break when the root agent (daily_session) completes
+            # Not when individual sub-agents finish
+            if event.is_final_response():
+                if event.author == "daily_session":
+                    print(f"\n=== ODTA Day Complete | Final output from: {event.author} ===")
+                    if event.content and event.content.parts:
+                        final_text = event.content.parts[0].text
+                        print(final_text)
+                        logger.info(f"Final: {final_text}")
+                    break
+                else:
+                    logger.info(f"Sub-agent {event.author} completed, continuing to next agent...")
+    except Exception:
+        # An LLM or network error must not leave positions open for the rest of the day.
+        logger.exception("Session failed. Squaring off open positions.")
+        result = await root_agent.find_agent("square_off").book.square_off_all()
+        logger.info(f"Square-off after failure: {result}")
+        raise
 
     print(f"=== ODTA Shutdown | {today} ===")
     logger.info("ODTA shutdown complete")

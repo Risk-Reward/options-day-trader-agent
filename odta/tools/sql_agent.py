@@ -10,8 +10,9 @@ def query_database(sql: str, explanation: str) -> dict:
 
     Available tables:
     - daily_ohlcv: symbol, date, series, open, high, low, close, prev_close, volume, value, vwap, trades, delivery_volume, delivery_pct
-    - fno_stocks: symbol, company_name, lot_size, sector, industry, last_updated
-    - index_ohlcv: index_name, date, open, high, close, low (Nifty 50, BankNifty)
+    - fno_stocks: symbol, company_name, lot_size (nearest expiry), sector, last_updated
+    - fno_lots: symbol, expiry_month (e.g. FEB26), lot_size (in shares)
+    - index_ohlcv: index_name (e.g. NIFTY 50, NIFTY BANK, INDIA VIX), date, open, high, low, close
     - ban_list: symbol, ban_date
     - trade_diary: id, trade_date, symbol, option_symbol, entry/exit details, rationale, learnings
     - decision_log: id, timestamp, trade_date, phase, action_type, symbol, summary, reasoning

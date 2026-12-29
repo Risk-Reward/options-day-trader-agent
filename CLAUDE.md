@@ -24,6 +24,9 @@ cp .env.example .env
 
 ### Database Initialization
 ```bash
+# Build the market database from NSE files, or add the missing days
+python -m odta.market_data
+
 # Initialize or migrate database schema
 python -c "from odta.db.schema import initialize_database; initialize_database('path/to/stocks.duckdb')"
 ```
@@ -72,13 +75,17 @@ daily_session (SequentialAgent)
 │   ├── news_agent → Google Search via Gemini grounding (isolated)
 │   └── watchlist_finalizer → Consolidates to 2-5 stocks
 │
-├── trading_loop (LoopAgent, max 300 iterations)
-│   ├── trader_agent (LlmAgent) → Primary trading brain
-│   │   Tools: broker MCP, SQL, indicators, greeks, charts, diary, logger
-│   │   Callback: risk_manager (blocks violations BEFORE tool execution)
-│   └── loop_controller (BaseAgent) → Time check, P&L check, adaptive sleep
+├── market_gate (BaseAgent) → Waits for 09:15
 │
-└── eod_agent (LlmAgent) → Square off positions, write diary, summary
+├── trading_loop (LoopAgent, max 400 iterations)
+│   ├── loop_controller (BaseAgent) → Runs first: sleep, time check, P&L check
+│   └── trader_agent (LlmAgent) → Primary trading brain
+│   │   Tools: broker MCP, SQL, indicators, greeks, charts, diary, logger
+│       Callbacks: RiskManager.before_tool (blocks violations), after_tool (records paper fills)
+│
+├── square_off (BaseAgent) → Closes every open position, no LLM
+│
+└── eod_agent (LlmAgent) → Write diary, summary
 ```
 
 ### Critical Concepts
@@ -97,13 +104,15 @@ daily_session (SequentialAgent)
 
 **Risk Guardrails (Hardcoded, Non-Overridable):**
 - Enforced in `odta/risk/callbacks.py` via `before_tool_callback` on trader_agent
-- Blocks tool execution if: daily loss > Rs 5,000 OR open_positions > 2
-- Reads session state: `daily_pnl`, `open_positions_count`
+- Blocks new entries if: daily loss >= Rs 5,000 OR 2 positions are open. A sell that closes a position is never blocked by a limit
+- Positions and P&L come from `odta/risk/position_book.py` (paper table marked to the last price, or broker books), never from the LLM
+- Quantity is in shares and is checked against `fno_lots` (or `fno_stocks.lot_size` if a stock has no monthly lots); a missing lot size rejects the order
 - Critical: callbacks run BEFORE broker tools, not after
 
 **Data Flow:**
 - DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`
-- `fno_stocks` is pre-populated with historical OHLCV (not managed by agent)
+- `odta/market_data.py` builds `fno_stocks`, `fno_lots` (lot size per expiry month), `daily_ohlcv` (adjusted, rebuilt on each refresh), `index_ohlcv` and `ban_list` from NSE files. `main.py` refreshes them at startup
+- `nse_daily_raw` holds prices as published. `price_adjustments` holds the split, bonus and demerger factors
 - Agent reads `fno_stocks` via `sql_agent` tool for market analysis
 - Agent writes to `trade_diary` (EOD), `decision_log` (throughout), `paper_positions` (paper mode only)
 
@@ -151,19 +160,20 @@ daily_session (SequentialAgent)
 
 **Session State Management:**
 - ADK sessions store: `trade_date`, `daily_pnl`, `open_positions_count`, `phase`, `monitoring_interval`
-- Updated by agents via `ctx.update_state()` or `state["key"] = value`
-- Risk callbacks read state to enforce guardrails
+- `daily_pnl` and `open_positions_count` are written by the risk manager and loop controller. The LLM has no tool to write them
+- BaseAgents write state through `EventActions(state_delta=...)`
 - Loop controller reads state to determine sleep duration
 
 **Tool Callback Pattern:**
 ```python
 # In trader.py
-from odta.risk.callbacks import risk_manager
+# risk_manager is a RiskManager, built in root_agent.py
 
 trader = LlmAgent(
     name="trader_agent",
     tools=[...],
-    before_tool_callback=risk_manager,  # Runs BEFORE tool execution
+    before_tool_callback=risk_manager.before_tool,  # Runs BEFORE tool execution
+    after_tool_callback=risk_manager.after_tool,  # Records paper fills
 )
 ```
 
@@ -202,12 +212,13 @@ Test files mirror source structure:
 llm:
   model: "gemini-3-pro-preview"  # Or any ADK-compatible model
 database:
-  path: "/path/to/stocks.duckdb"
+  path: "./data/stocks.duckdb"
 broker:
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
   max_daily_loss: 5000
   max_open_positions: 2
+  max_lots_per_order: 1
   square_off_time: "15:00"
   pre_market_start: "08:45"
 mode: "paper"  # or "live"
@@ -220,13 +231,13 @@ mode: "paper"  # or "live"
 
 ## Common Gotchas
 
-1. **Database must exist before running**: The agent does NOT create `fno_stocks` table or populate historical data. Only creates `trade_diary`, `decision_log`, `paper_positions`, `ban_list`.
+1. **Database must exist before running**: Run `python -m odta.market_data` first. If NSE cannot be reached at startup, `main.py` continues with the stored data and logs a warning.
 
 2. **MCP server as git submodule**: Changes to Angel One MCP server code require committing in submodule repo, then updating parent repo reference.
 
 3. **ADK isolation for Google Search**: Due to ADK limitations, the `news_agent` must be a separate agent from `market_scanner` to use Google Search grounding.
 
-4. **Risk callbacks are synchronous**: The `before_tool_callback` runs in agent event loop, cannot use async/await.
+4. **Risk callbacks are async**: ADK awaits them. It also runs the tool calls of one LLM turn in parallel, so `RiskManager` tracks orders in flight.
 
 5. **Loop controller logic**: Must return control to LoopAgent by NOT calling any tools itself. Only updates state and returns text.
 

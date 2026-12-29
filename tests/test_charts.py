@@ -125,7 +125,7 @@ class TestGenerateChart:
         result = generate_chart(symbol="RELIANCE", lookback_days=60, indicators="SMA_20")
 
         if result["status"] == "success":
-            assert "/odta_charts/" in result["chart_path"]
+            assert os.path.basename(os.path.dirname(result["chart_path"])) == "odta_charts"
 
     def test_chart_metadata_completeness(self):
         """Chart result should contain complete metadata."""

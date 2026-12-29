@@ -2,10 +2,14 @@ import os
 import tempfile
 from datetime import datetime
 
+import matplotlib
 import mplfinance as mpf
 import pandas as pd
 
 from odta.db.connection import get_db_connection
+
+# Charts are only saved to files. The default window backend fails at random on Windows.
+matplotlib.use("Agg")
 
 
 def generate_chart(

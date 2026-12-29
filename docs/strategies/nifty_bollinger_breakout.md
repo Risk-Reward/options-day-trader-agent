@@ -1,7 +1,7 @@
 # NIFTY Bollinger breakout: backtest
 
-**Status: not connected to the trading agent.** The edge on years the video did not use is
-too weak to trade, and option premiums here are modelled, not traded prices.
+**Status: rejected as an option-buying strategy. Not connected to the trading agent.**
+On traded option prices from May 2021 to July 2026 it lost Rs 52 per trade after costs.
 
 Source of the rules: [The Best Intraday Breakout Rules for Nifty?](https://www.youtube.com/watch?v=UsunlbkXDZQ)
 (Trading with Groww, 10 Dec 2026, Hindi). Settings: `strategies/nifty_bollinger_breakout.yaml`.
@@ -35,59 +35,79 @@ Index points per year, entries all day, exit at the official close:
 
 Three-year totals differ by 5% and 1%. Trades per year are about 564 here and 566 in the video.
 
-## Result as option buying, after costs
+From 2023 on, a second data source gives 1,423 / 1,626 / 969 points with the body filter for
+2023 / 2024 / 2025, against 1,344 / 2,120 / 1,634 in the video. Both are positive every year.
 
-1 lot of 65. Every year is rescaled to NIFTY at 24,000 so that premiums and charges are today's.
+## Result on traded option prices
 
-| | 2012 to 2019 (not used by the video) | 2020 to Feb 2023 |
+24 May 2021 to 2 July 2026, 1 lot of 65, December 2026 charges, 0.5 points slippage per side.
+
+| | Result |
+|---|---|
+| Trades | 1,229 |
+| Net per trade | Rs -52 (95% range -180 to +76) |
+| Total | Rs -63,741 |
+| Win rate | 32% |
+| Profit factor | 0.93 |
+| Largest drawdown | Rs 1.24 lakh |
+
+| Year | Trades | Net Rs | Index points |
+|---|---|---|---|
+| 2021 (from 24 May) | 150 | 20,225 | 1,194 |
+| 2022 | 262 | -29,571 | 966 |
+| 2023 | 239 | -14,470 | 1,351 |
+| 2024 | 222 | -32,125 | -114 |
+| 2025 | 232 | -26,720 | 606 |
+| 2026 (to 2 July) | 124 | 18,919 | 1,544 |
+
+**Why it loses although the index points are positive:** the average trade gains 4.5 index points.
+The option gains only 1.2 points of premium, after a delta near 0.5 and time decay. Charges and
+slippage cost 2.0 points.
+
+| Variant | Net per trade |
+|---|---|
+| Both filters, no slippage | Rs 13 |
+| Both filters, 1 point slippage per side | Rs -117 |
+| Both filters, without our stop and day limit | Rs -77 |
+| Middle session only | Rs -66 |
+| Body filter only | Rs -107 |
+| No filter | Rs -129 |
+
+## Result on modelled premiums
+
+This was run first, for the years the video did not use. Premiums are Black-Scholes with
+volatility at 0.93 x India VIX, and every year is rescaled to NIFTY at 24,000.
+
+| | 2012 to 2019 | 2020 to Feb 2023 |
 |---|---|---|
 | Trades | 2,242 | 852 |
 | Net per trade | Rs 99 | Rs 364 |
-| Total | Rs 2.23 lakh | Rs 3.10 lakh |
-| Win rate | 29% | 33% |
-| Profit factor | 1.11 | 1.36 |
 | t-statistic | 1.6 | 2.2 |
 | Largest drawdown | Rs 1.13 lakh | Rs 0.48 lakh |
 
-- The 95% range for 2012 to 2019 is Rs -22 to Rs +221 per trade, so zero is not ruled out.
-- The best 1% of those trades made more than the whole profit.
-- 2016, 2017 and 2022 lost money. 2020 and 2021 made 59% of the full-period profit.
-- The longest losing streak was 21 trades.
-- 29 of 2,416 trading days lost more than Rs 5,000. The worst lost Rs 7,534, because the stop
-  fills a minute after it triggers and the day limit only blocks new entries.
-
-Net per trade in 2012 to 2019 under other assumptions:
-
-| Assumption | Net per trade |
-|---|---|
-| Slippage 0 / 0.5 / 1.0 points per side | Rs 164 / 99 / 34 |
-| Volatility 0.83 / 0.93 / 1.03 x India VIX | Rs 134 / 99 / 66 |
+Do not rely on this table. For 2022, the one full year in both tests, the model gives Rs -1,711
+and traded prices give Rs -29,571, about Rs 100 per trade worse. That is the whole 2012 to 2019 edge.
 
 ## Limits
 
-- **Premiums are modelled.** Black-Scholes, with volatility at 0.93 x India VIX. That ratio is the
-  average of four days for which real option prices were available (0.83 to 1.03).
-- On the 11 trades of those four days, the model was wrong by 3.0 points on average, and
-  1.0 point (Rs 65 per lot) too optimistic. That is two thirds of the Rs 99 edge.
-- **Nothing after February 2023 is tested.** The data stops there.
-- Weekly options did not exist before February 2019. Today's weekly Tuesday calendar is applied
-  to every year. With the monthly expiries of the time and volatility at 1.0 x India VIX,
-  the 2012 to 2019 result was Rs 20 per trade.
-- Slippage of 0.5 points per side is an assumption.
-- Charges are the December 2026 rates: Rs 20 per order, 0.15% STT on the sell side, 0.03553%
-  exchange charge, 0.003% stamp duty on the buy side, 18% GST.
-
-## Before paper trading
-
-1. Repeat the test on real option prices, including 2023 to 2026.
-2. Require a positive net result after costs, with a t-statistic above 2, on data the video did not use.
-3. Only then connect the rules to the agent, in paper mode.
+- Fills use the last traded price one minute after the signal, not a bid or an ask. Slippage of
+  0.5 points per side is an assumption.
+- 21 signals (under 2%) had no option price within five minutes and were dropped.
+- The option data is a third-party set that says to verify it against exchange data. Its index
+  prices agree with the other source to 0.2 points (median, 2022).
+- A stop fills one minute after it triggers, so a loss can exceed Rs 2,500. The day limit only
+  blocks new entries.
 
 ## Run it
 
 ```bash
-git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git  # large
-python -m odta.backtest nifty-banknifty-intraday-data
+pip install -e ".[backtest]"
+# Traded prices: a folder with index/NIFTY.parquet and options/NIFTY/*.parquet (about 1 GB), from
+# https://huggingface.co/datasets/thetrademarkk/india-index-options-1m (CC BY-NC 4.0, non-commercial)
+python -m odta.backtest DATA_FOLDER
+
+# Modelled premiums: a clone of https://github.com/aeron7/nifty-banknifty-intraday-data (MIT)
+python -m odta.backtest DATA_FOLDER --modelled
 ```
 
-The data repository states an MIT licence. No data is copied here.
+No data is copied into this repository.

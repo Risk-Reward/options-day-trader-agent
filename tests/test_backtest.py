@@ -6,6 +6,7 @@ import pytest
 
 from odta.backtest.engine import load_minutes, option_trades, spot_trades, summarise
 from odta.backtest.options import Costs, expiry_for, option_price, years_to_expiry
+from odta.backtest.prices import ModelledPrices, TradedPrices, load_index
 from odta.strategy.config import load_strategy
 
 CFG = load_strategy("strategies/nifty_bollinger_breakout.yaml")
@@ -39,8 +40,9 @@ def session(breakout, after):
 
 
 def run(minutes, cfg=CFG, costs=FREE):
-    vix = minutes.assign(close=15.0)
-    return option_trades(minutes, vix, cfg, costs, 65, 1.0, 24000)
+    days = sorted(set(minutes.index.date))
+    prices = ModelledPrices(minutes.assign(close=15.0), days, 1, 1.0, 24000)
+    return option_trades(minutes, prices, cfg, costs, 65)
 
 
 def test_breakout_buys_a_call_one_minute_after_the_candle_and_squares_off():
@@ -130,3 +132,52 @@ def test_loader_reads_files_in_subfolders_and_drops_short_sessions(tmp_path):
     loaded = load_minutes(str(tmp_path), "NIFTY.txt")
     assert set(loaded.index.date) == {date(2022, 1, 3)}
     assert loaded.index[0].time() == time(9, 16)
+
+
+def write_parquet(folder, minutes, premium_at):
+    """Write files in the traded-price layout, which stamps the start of each minute."""
+    pytest.importorskip("pyarrow")
+    start = (minutes.index - pd.Timedelta(minutes=1)).tz_localize("Asia/Kolkata")
+    (folder / "index").mkdir()
+    (folder / "options" / "NIFTY").mkdir(parents=True)
+    minutes.assign(timestamp=start).to_parquet(folder / "index" / "NIFTY.parquet", index=False)
+    chain = pd.DataFrame(
+        {
+            "timestamp": start,
+            "strike": 24050.0,
+            "option_type": "CE",
+            "close": [premium_at(t) for t in minutes.index],
+        }
+    ).dropna()
+    for expiry in ("2022-01-04", "2022-01-11"):
+        scale = 1 if expiry == "2022-01-11" else 1000  # the expiry-day file must not be used
+        chain.assign(close=chain["close"] * scale).to_parquet(
+            folder / "options" / "NIFTY" / f"{expiry}.parquet", index=False
+        )
+
+
+def run_traded(folder):
+    return option_trades(load_index(folder), TradedPrices(folder, 1), CFG, FREE, 65)
+
+
+def test_traded_prices_fill_at_the_minute_after_the_signal(tmp_path):
+    write_parquet(tmp_path, session(40, 200), lambda t: 100 + t.hour + t.minute / 100)
+    trade = run_traded(tmp_path).iloc[0]
+    assert trade.entry.time() == time(12, 6)
+    assert (trade.buy, trade.sell) == pytest.approx((112.06, 115.00))
+
+
+def test_signal_without_a_recent_option_price_is_dropped(tmp_path):
+    early = time(11, 55)
+    write_parquet(tmp_path, session(40, 200), lambda t: 100.0 if t.time() < early else np.nan)
+    assert run_traded(tmp_path).empty
+
+
+def test_held_option_that_stops_trading_exits_at_its_last_price(tmp_path):
+    write_parquet(
+        tmp_path,
+        session(40, 200),
+        lambda t: 100.0 + t.minute if t.time() <= time(12, 30) else np.nan,
+    )
+    trade = run_traded(tmp_path).iloc[0]
+    assert (trade.buy, trade.sell) == (106, 130)

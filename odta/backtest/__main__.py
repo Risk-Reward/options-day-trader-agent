@@ -6,43 +6,50 @@ import pandas as pd
 
 from odta.backtest.engine import load_minutes, option_trades, spot_trades, summarise
 from odta.backtest.options import Costs
+from odta.backtest.prices import ModelledPrices, TradedPrices, load_index
 from odta.strategy.config import load_strategy
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest a strategy as option buying.")
-    parser.add_argument("data", help="folder holding NIFTY.txt and INDIAVIX.txt files")
+    parser.add_argument("data", help="data folder; see docs/strategies")
+    parser.add_argument(
+        "--modelled",
+        action="store_true",
+        help="data holds NIFTY.txt and INDIAVIX.txt files: model the premiums from India VIX. "
+        "By default, data holds index/ and options/ parquet files with traded prices.",
+    )
     parser.add_argument("--strategy", default="strategies/nifty_bollinger_breakout.yaml")
     parser.add_argument("--lot-size", type=int, default=65)
     parser.add_argument("--slippage", type=float, default=0.5, help="premium points per side")
     parser.add_argument("--iv-ratio", type=float, default=0.93, help="option IV / India VIX")
     parser.add_argument("--reference-spot", type=float, default=24000)
-    parser.add_argument(
-        "--split", default="2020-01-01", help="first day the strategy's author tested on"
-    )
     args = parser.parse_args()
 
     cfg = load_strategy(args.strategy)
-    nifty = load_minutes(args.data, "NIFTY.txt")
-    vix = load_minutes(args.data, "INDIAVIX.txt")
-    trades = option_trades(
-        nifty,
-        vix,
-        cfg,
-        Costs(slippage_points=args.slippage),
-        args.lot_size,
-        args.iv_ratio,
-        args.reference_spot,
-    )
+    if args.modelled:
+        nifty = load_minutes(args.data, "NIFTY.txt")
+        prices = ModelledPrices(
+            load_minutes(args.data, "INDIAVIX.txt"),
+            sorted(set(nifty.index.date)),
+            cfg.min_days_to_expiry,
+            args.iv_ratio,
+            args.reference_spot,
+        )
+    else:
+        nifty = load_index(args.data)
+        prices = TradedPrices(args.data, cfg.min_days_to_expiry)
 
-    unseen = trades["entry"] < args.split
-    table = pd.DataFrame(
-        {
-            f"before {args.split}": summarise(trades.loc[unseen, "net"]),
-            f"from {args.split}": summarise(trades.loc[~unseen, "net"]),
-        }
-    )
-    print(f"{cfg.name}: Rs after costs, modelled premiums\n{table.round(2).to_string()}\n")
+    trades = option_trades(nifty, prices, cfg, Costs(slippage_points=args.slippage), args.lot_size)
+    print(f"{cfg.name}: Rs after costs, {'modelled' if args.modelled else 'traded'} premiums")
+    years = trades["entry"].dt.year
+    # The video chose its filters on 2020 onwards, so earlier years are the fair test.
+    for label, part in (
+        ("before 2020", trades[years < 2020]),
+        ("from 2020", trades[years >= 2020]),
+    ):
+        if len(part):
+            print(f"\n{label}\n{pd.Series(summarise(part['net'])).round(2).to_string()}")
 
     points = spot_trades(nifty, cfg)
     by_year = pd.DataFrame(
@@ -52,7 +59,7 @@ def main() -> None:
             "index points": points.groupby(points["entry"].dt.year)["points"].sum().round(),
         }
     )
-    print(by_year.to_string())
+    print("\n" + by_year.to_string())
 
 
 if __name__ == "__main__":

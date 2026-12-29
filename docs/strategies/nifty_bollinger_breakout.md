@@ -107,7 +107,7 @@ pip install -e ".[backtest]"
 python -m odta.backtest DATA_FOLDER
 
 # Modelled premiums: a clone of https://github.com/aeron7/nifty-banknifty-intraday-data (MIT)
-python -m odta.backtest DATA_FOLDER --modelled
+python -m odta.backtest DATA_FOLDER --modelled --split 2020-01-01
 ```
 
 No data is copied into this repository.

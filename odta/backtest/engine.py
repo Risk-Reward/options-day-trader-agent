@@ -8,15 +8,16 @@ import pandas as pd
 
 from odta.backtest.options import STRIKE_STEP, Costs
 from odta.constants import MARKET_CLOSE, MARKET_OPEN
-from odta.strategy.config import StrategyConfig
+from odta.strategy.config import Filters, StrategyConfig
 from odta.strategy.rules import (
     FLAT,
+    LONG,
+    SHORT,
     Bar,
-    add_indicators,
+    candles,
     entry_signal,
     exit_signal,
     position_size,
-    resample,
 )
 
 logger = logging.getLogger("odta")
@@ -59,8 +60,7 @@ def _read_file(path: Path) -> pd.DataFrame:
 
 
 def _bars(minutes: pd.DataFrame, cfg: StrategyConfig):
-    frame = add_indicators(resample(minutes, cfg.bar_minutes), cfg)
-    for row in frame.itertuples():
+    for row in candles(minutes, cfg).itertuples():
         yield row.Index, Bar(row.Index.time(), *row[1:])
 
 
@@ -97,20 +97,30 @@ def spot_trades(minutes: pd.DataFrame, cfg: StrategyConfig) -> pd.DataFrame:
 
 
 def option_trades(
-    minutes: pd.DataFrame, prices, cfg: StrategyConfig, costs: Costs, lot_size: int
+    minutes: pd.DataFrame,
+    prices,
+    cfg: StrategyConfig,
+    costs: Costs,
+    lot_size: int,
+    directions: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Buy one at-the-money option per signal: a call on LONG, a put on SHORT.
 
     prices is ModelledPrices or TradedPrices. Orders fill one minute after the candle or
     stop that triggered them. A signal with no option price at that minute is dropped.
+    directions is the result of allowed_directions, and is required if cfg has filters.
     """
+    if directions is None and cfg.filters != Filters():
+        raise ValueError(f"{cfg.name} has filters, so it needs daily data")
     bars = {when: bar for when, bar in _bars(minutes, cfg)}
     trades = []
     dropped = 0
 
     for day, session in minutes.groupby(minutes.index.date):
+        allowed = _allowed_sides(directions, day)
         market = prices.for_day(day, session)
         day_pnl = 0.0
+        day_trades = 0
         position = None
         pending = None  # what to do on the next minute: a side to open, or an exit reason
 
@@ -132,6 +142,7 @@ def option_trades(
             elif pending:
                 position = _open(market, i, now, pending, cfg, lot_size)
                 dropped += position is None
+                day_trades += position is not None
                 pending = None
 
             bar = bars.get(when)
@@ -140,8 +151,13 @@ def option_trades(
             if position:
                 if exit_signal(bar, position["side"]):
                     pending = "signal"
-            elif now.time() < cfg.square_off_time and day_pnl > -cfg.max_daily_loss:
-                pending = entry_signal(bar, cfg) or None
+            elif (
+                now.time() < cfg.square_off_time
+                and day_pnl > -cfg.max_daily_loss
+                and (cfg.max_trades_per_day is None or day_trades < cfg.max_trades_per_day)
+            ):
+                side = entry_signal(bar, cfg)
+                pending = side if side in allowed else None
 
         if position:  # data ended before the square-off time
             trades.append(_close(position, now, premium, "data_end", costs, lot_size))
@@ -149,6 +165,15 @@ def option_trades(
     if dropped:
         logger.warning("Dropped %d signals that had no option price", dropped)
     return pd.DataFrame(trades)
+
+
+def _allowed_sides(directions: pd.DataFrame | None, day) -> set[int]:
+    if directions is None:
+        return {LONG, SHORT}
+    if pd.Timestamp(day) not in directions.index:
+        return set()
+    row = directions.loc[pd.Timestamp(day)]
+    return {side for side, column in ((LONG, "allow_long"), (SHORT, "allow_short")) if row[column]}
 
 
 def _open(market, i, now, side, cfg, lot_size) -> dict | None:

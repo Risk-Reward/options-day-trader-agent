@@ -1,0 +1,20 @@
+# See docs/strategies/nifty_opening_range_breakout.md
+name: nifty_opening_range_breakout
+
+bar_minutes: 5
+levels:
+  kind: opening_range
+  range_end: "09:30"       # range = high and low of 09:15 to 09:30
+entry_start: "09:30"       # a signal candle must close after this...
+entry_end: "13:00"         # ...and no later than this
+max_trades_per_day: 1
+
+filters:                   # both use the previous trading day only
+  vix_average_days: 20     # trade only if India VIX closed below its average of this many days
+  breadth_direction: true  # calls only after a day with more advances than declines, else puts only
+
+square_off_time: "15:00"
+risk_per_trade: 2500       # Rs. Sets both the lot count and the premium stop
+max_daily_loss: 5000       # Rs. No new entry once the day has lost this much
+max_lots: 1
+min_days_to_expiry: 1      # never buy an option on its expiry day

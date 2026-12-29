@@ -5,9 +5,11 @@ name: nifty_bollinger_breakout
 
 # --- From the video ---
 bar_minutes: 5
-band_period: 20
-band_std: 2.0
-exit_ma_period: 50
+levels:
+  kind: bollinger
+  band_period: 20
+  band_std: 2.0
+  exit_ma_period: 50
 min_body_ratio: 0.5        # candle body must be more than half of high-low; 0 turns the filter off
 entry_start: "11:20"       # middle third of the session; a signal candle must close after this...
 entry_end: "13:25"         # ...and no later than this

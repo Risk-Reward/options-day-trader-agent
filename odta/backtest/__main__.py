@@ -6,8 +6,9 @@ import pandas as pd
 
 from odta.backtest.engine import load_minutes, option_trades, spot_trades, summarise
 from odta.backtest.options import Costs
-from odta.backtest.prices import ModelledPrices, TradedPrices, load_index
-from odta.strategy.config import load_strategy
+from odta.backtest.prices import ModelledPrices, TradedPrices, load_daily, load_index
+from odta.strategy.config import Filters, load_strategy
+from odta.strategy.filters import allowed_directions
 
 
 def main() -> None:
@@ -24,6 +25,7 @@ def main() -> None:
     parser.add_argument("--slippage", type=float, default=0.5, help="premium points per side")
     parser.add_argument("--iv-ratio", type=float, default=0.93, help="option IV / India VIX")
     parser.add_argument("--reference-spot", type=float, default=24000)
+    parser.add_argument("--split", default="2024-01-01", help="report the periods either side")
     args = parser.parse_args()
 
     cfg = load_strategy(args.strategy)
@@ -40,13 +42,17 @@ def main() -> None:
         nifty = load_index(args.data)
         prices = TradedPrices(args.data, cfg.min_days_to_expiry)
 
-    trades = option_trades(nifty, prices, cfg, Costs(slippage_points=args.slippage), args.lot_size)
+    filtered = cfg.filters != Filters()
+    directions = allowed_directions(load_daily(args.data), cfg.filters) if filtered else None
+    trades = option_trades(
+        nifty, prices, cfg, Costs(slippage_points=args.slippage), args.lot_size, directions
+    )
     print(f"{cfg.name}: Rs after costs, {'modelled' if args.modelled else 'traded'} premiums")
     years = trades["entry"].dt.year
-    # The video chose its filters on 2020 onwards, so earlier years are the fair test.
+    early = trades["entry"] < args.split
     for label, part in (
-        ("before 2020", trades[years < 2020]),
-        ("from 2020", trades[years >= 2020]),
+        (f"before {args.split}", trades[early]),
+        (f"from {args.split}", trades[~early]),
     ):
         if len(part):
             print(f"\n{label}\n{pd.Series(summarise(part['net'])).round(2).to_string()}")

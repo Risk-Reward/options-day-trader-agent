@@ -7,7 +7,7 @@ import pytest
 from odta.backtest.engine import load_minutes, option_trades, spot_trades, summarise
 from odta.backtest.options import Costs, expiry_for, option_price, years_to_expiry
 from odta.backtest.prices import ModelledPrices, TradedPrices, load_index
-from odta.strategy.config import load_strategy
+from odta.strategy.config import Filters, load_strategy
 
 CFG = load_strategy("strategies/nifty_bollinger_breakout.yaml")
 FREE = Costs(
@@ -181,3 +181,25 @@ def test_held_option_that_stops_trading_exits_at_its_last_price(tmp_path):
     )
     trade = run_traded(tmp_path).iloc[0]
     assert (trade.buy, trade.sell) == (106, 130)
+
+
+def test_filters_need_daily_data_and_block_the_other_direction():
+    cfg = CFG.model_copy(update={"filters": Filters(breadth_direction=True)})
+    minutes = session(40, 200)
+    with pytest.raises(ValueError):
+        run(minutes, cfg)
+    prices = ModelledPrices(
+        minutes.assign(close=15.0), sorted(set(minutes.index.date)), 1, 1, 24000
+    )
+    for long in (True, False):
+        directions = pd.DataFrame(
+            {"allow_long": [long], "allow_short": [not long]}, index=[pd.Timestamp("2022-01-04")]
+        )
+        trades = option_trades(minutes, prices, cfg, FREE, 65, directions)
+        assert len(trades) == (1 if long else 0)
+
+
+def test_trade_limit_per_day():
+    minutes = session(40, -300)
+    once = run(minutes, CFG.model_copy(update={"max_trades_per_day": 1}))
+    assert len(once) == 1 < len(run(minutes))

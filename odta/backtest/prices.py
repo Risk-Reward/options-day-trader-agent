@@ -95,6 +95,11 @@ def load_index(folder: str) -> pd.DataFrame:
     return keep_sessions(_stamp_minute_end(df))
 
 
+def load_daily(folder: str) -> pd.DataFrame:
+    """Read daily.csv: date, vix (India VIX close), advances, declines. One row per trading day."""
+    return pd.read_csv(Path(folder, "daily.csv"), index_col="date", parse_dates=True).sort_index()
+
+
 def _read_chain(path: Path) -> dict:
     df = pd.read_parquet(path, columns=["timestamp", "strike", "option_type", "close"])
     df = _stamp_minute_end(df)

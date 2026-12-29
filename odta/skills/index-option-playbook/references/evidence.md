@@ -1,0 +1,35 @@
+# Evidence
+
+1 lot, December 2026 charges, 0.5 points of slippage per leg per side (1.5 on SENSEX), fills one minute
+after the signal at the last traded price. Rs per trade after costs. Third-party 1-minute prices.
+
+## Buy-only setups, same day
+
+| Setup | NIFTY trades | NIFTY | 95% range | SENSEX trades | SENSEX | 95% range |
+|---|---|---|---|---|---|---|
+| Expiry afternoon straddle, 13:30 | 259 | -751 | -1,043 to -445 | 144 | -908 | -1,282 to -528 |
+| Expiry index breakout, out of the money | 155 | -329 | -484 to -136 | 78 | -179 | -605 to 339 |
+| Expiry premium breakout | 313 | 109 | -371 to 615 | 158 | 227 | -531 to 1,041 |
+| Midday straddle, 11:20 to 13:25 | 970 | -319 | -394 to -244 | 533 | -429 | -553 to -307 |
+| Follow the 10-day trend, in the money | 382 | -854 | -1,296 to -405 | 188 | -521 | -1,279 to 246 |
+| Fade the 10-day trend, in the money | 382 | 345 | -163 to 864 | 179 | -958 | -1,703 to -174 |
+
+NIFTY is 24 May 2021 to 2 July 2026. SENSEX is August 2023 to 2 July 2026.
+
+- **Expiry premium breakout** lost money in the second half of both samples (Rs -86 and Rs -164). Its
+  five best NIFTY trades supply more than the whole profit.
+- **Fade the trend**: the index signal held on years not used to find it. From 2015 to 23 May 2021 the
+  index moved 0.13% against the trend between 09:31 and 15:00 (561 days, 95% range 0.05% to 0.22%), in
+  every year. The option trade still fails: its range includes zero on NIFTY, it lost on SENSEX, and
+  2025 supplies three quarters of the NIFTY profit.
+
+## Earlier tests
+
+| Setup | Rs per trade | Where |
+|---|---|---|
+| Bollinger breakout, at the money | -52 | Pull request 2 |
+| Opening range breakout with VIX and breadth filters | -76 | Pull request 2 |
+| Straddle bought at 09:30, low volatility | -357 | Pull request 3 |
+| Straddle bought for the week, low volatility | -1,478 | Pull request 3 |
+| Iron fly, iron condor (intraday and weekly), calendar, debit spread | -58 to -1,192 | Pull request 3 |
+| Open interest buildup entries | Lost money after costs | Option chart reader |

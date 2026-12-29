@@ -1,6 +1,7 @@
 # Buy-only option ideas from books and videos: test plan and result
 
-**Status: plan. Written and committed before any idea was run on market data.**
+**Status: no idea passed. None is connected to the trading agent as an order.** The plan below was
+committed before the first run, and each follow-up before its own run.
 
 ## Question
 
@@ -52,3 +53,26 @@ The first run failed all five ideas, and raised two questions:
 The earlier years confirmed the fade (561 days, see Result), so one more option rule is run once:
 **fade_itm_option**. It is trend_itm_option with the direction reversed and nothing else changed.
 Because the signal was found in 2021 to 2026, its option result there is optimistic by construction.
+
+## Result
+
+The full table is in `odta/skills/index-option-playbook/references/evidence.md`. No idea met the pass
+mark on NIFTY or SENSEX.
+
+- The two "expiry jackpot" ideas and the midday straddle lost money before costs as well.
+- Following the 10-day trend lost Rs 854 per NIFTY trade.
+- The fade signal passed its own test on the index: 0.13% against the trend per day on 561 days from
+  2015 to May 2021 (95% range 0.05% to 0.22%). As an option trade it made Rs 345 on NIFTY (95% range
+  -163 to 864) and lost Rs 958 on SENSEX, so it fails.
+- The expiry premium breakout made Rs 109 on NIFTY and Rs 227 on SENSEX, but lost in the second half
+  of both.
+
+The last two are logged as signals for forward testing. SENSEX shares most of its days and moves with
+NIFTY, so it is a weak second check, not an independent one.
+
+## Run it
+
+The script is not in this repository, because it needs the backtester from pull request 3. It is
+`strategy-ideas/long_ideas.py` in the project files. The option prices are the third-party set described
+in pull request 2 (non-commercial licence). The 2015 to 2021 index prices are from
+https://huggingface.co/datasets/BharathPESU/nifty50-1min-data (MIT).

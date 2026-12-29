@@ -152,6 +152,9 @@ daily_session (SequentialAgent)
 - Return strings that get injected into agent `instruction` parameter
 - Access session state via closure over `config`
 
+**odta/skills/**: ADK skills the trader loads at run time with `load_skill`
+- `index-option-playbook/` - Tested index option setups, the cost check, and signals to log
+
 **odta/db/**: Database layer
 - `schema.py` - DDL for sequences and tables, migration logic
 - Uses DuckDB sequences for auto-increment IDs

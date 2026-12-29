@@ -1,0 +1,19 @@
+# Rules from "The Best Intraday Breakout Rules for Nifty?" (Trading with Groww, 10 Dec 2026)
+# https://www.youtube.com/watch?v=UsunlbkXDZQ
+name: nifty_bollinger_breakout
+
+# --- From the video ---
+bar_minutes: 5
+band_period: 20
+band_std: 2.0
+exit_ma_period: 50
+min_body_ratio: 0.5        # candle body must be more than half of high-low; 0 turns the filter off
+entry_start: "11:20"       # middle third of the session; a signal candle must close after this...
+entry_end: "13:25"         # ...and no later than this
+
+# --- Not in the video: our risk rules ---
+square_off_time: "15:00"
+risk_per_trade: 2500       # Rs. Sets both the lot count and the premium stop
+max_daily_loss: 5000       # Rs. No new entry once the day has lost this much
+max_lots: 1
+min_days_to_expiry: 1      # never buy an option on its expiry day

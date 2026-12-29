@@ -1,6 +1,10 @@
-# NIFTY regime playbook: test plan
+# NIFTY regime playbook: test plan and result
 
-Written and committed before any strategy was run on market data.
+**Status: rejected. All eight structures failed the pass mark, and none is connected to the trading agent.**
+
+The plan was committed before any strategy was run on market data. One change came after the first
+run: the calendar enters on the second day of the week, because next-expiry prices were missing on
+the first day for 240 weeks.
 
 ## Question
 
@@ -57,3 +61,72 @@ Eight structures are tested, so one pass at 95% is weak evidence. A pass must al
 | Liquidity sweeps | The index has no traded volume, and futures data is not available |
 | Event trades | Too few events in five years for a result |
 | Trend futures and breakouts | Covered by the opening range breakout test |
+
+## Result
+
+24 May 2021 to 2 July 2026, 1 lot of 65, December 2026 charges, 0.5 points slippage per leg per side.
+The first regime labels are in June 2021. Rs per trade, in the intended regime:
+
+| Structure | Trades | Before costs | After costs | 95% range | 2021-23 | 2024-26 | Outside its regime |
+|---|---|---|---|---|---|---|---|
+| intraday_fly | 338 | 117 | -382 | -580 to -171 | -629 | -266 | -443 |
+| intraday_condor | 337 | -5 | -468 | -600 to -338 | -537 | -436 | -460 |
+| weekly_fly | 62 | 430 | -58 | -2,172 to 2,221 | -1,557 | 767 | -258 |
+| weekly_condor | 61 | -190 | -622 | -1,910 to 592 | -1,706 | -10 | -256 |
+| intraday_straddle | 403 | -107 | -357 | -618 to -85 | -299 | -458 | -474 |
+| weekly_straddle | 83 | -1,231 | -1,478 | -3,998 to 1,106 | -1,505 | -1,443 | -1,278 |
+| weekly_calendar | 70 | -658 | -1,192 | -2,379 to -19 | -1,234 | -1,037 | -676 |
+| weekly_debit_spread | 109 | -683 | -926 | -2,359 to 617 | -511 | -1,493 | -804 |
+
+The intraday structures and the calendar are ruled out. The weekly fly, condor, straddle and debit
+spread are unproven rather than ruled out, because their ranges include zero.
+
+**Choosing by regime did not help.** For every structure, the gap between its intended regime and
+the other days is less than one standard error.
+
+**The variance risk premium exists, but wings and costs use it up.** Over 256 weeks:
+
+| | |
+|---|---|
+| Weeks when implied volatility exceeded realised | 78% |
+| Average implied against realised move over the week | 1.79% against 1.58% |
+| Short straddle, before costs | Rs 1,137 per week |
+| Same trade with wings (weekly_fly), before costs | Rs 286 per week |
+| weekly_fly after costs, all weeks | Rs -188 (95% range -1,029 to 666) |
+
+The four-leg fly costs about Rs 470 to 500 per round trip: Rs 260 slippage, Rs 189 brokerage with
+GST, and the rest taxes and exchange fees.
+
+| Slippage per leg per side | intraday_fly | weekly_fly |
+|---|---|---|
+| 0 | -125 | 170 |
+| 0.25 | -255 | 51 |
+| 0.5 | -382 | -58 |
+
+Both still fail the pass mark at zero slippage.
+
+## Fit with the agent's limits
+
+| Limit | weekly_fly, all weeks |
+|---|---|
+| Daily loss of Rs 5,000 | A single day lost at least that much in 23% of weeks; the worst day lost Rs 14,219 |
+| Two open positions | A fly has four legs, and the check counts positions, so the third leg is refused |
+| Square-off by 15:00 | The trade holds overnight, which the agent does not allow |
+
+## Limits
+
+- Fills use the last traded price, not a bid or an ask, and assume all legs fill together.
+- Margin is not modelled, so there is no return on capital.
+- The lot size and charges are today's for every year. NIFTY was 37% lower in May 2021 than in July 2026, so fixed
+  charges weigh more on the early years.
+- The calendar lost 38 more weeks to missing next-expiry prices.
+- India VIX measures 30-day volatility, while the options traded here have about a week to run.
+- Weekly structures have 61 to 109 trades in their regime. An edge under about Rs 1,000 per week
+  would not show up.
+
+## Run it
+
+```bash
+# DATA_FOLDER as for the Bollinger breakout, plus daily.csv with date and vix (India VIX close)
+python -m odta.backtest.playbook DATA_FOLDER
+```

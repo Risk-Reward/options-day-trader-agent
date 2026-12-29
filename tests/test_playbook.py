@@ -141,7 +141,7 @@ def test_weekly_trade_needs_a_full_week_of_days():
     days = [d.date() for d in pd.bdate_range("2022-01-03", "2022-01-20")]
     previous, expiry = date(2022, 1, 6), date(2022, 1, 13)
     windows = holding_windows(days, previous, expiry)
-    assert windows["weekly"] == (date(2022, 1, 7), expiry)
-    assert len(windows["intraday"]) == 5
-    assert holding_windows(days, None, expiry)["weekly"] is None
-    assert holding_windows(days, date(2021, 12, 30), date(2022, 1, 20))["weekly"] is None
+    assert windows["weekly"]
+    assert (windows["days"][0], len(windows["days"])) == (date(2022, 1, 7), 5)
+    assert holding_windows(days, None, expiry)["weekly"] is False
+    assert holding_windows(days, date(2021, 12, 30), date(2022, 1, 20))["weekly"] is False

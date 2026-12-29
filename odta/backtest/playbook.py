@@ -55,10 +55,12 @@ def run_expiry(job, folder: str, costs: Costs, lot_size: int) -> tuple[list, lis
             else:
                 trades.append({"day": start, "expiry": expiry, **result})
 
-    for day in windows["intraday"]:
+    for day in windows["days"]:
         trade([s for s in STRUCTURES if not s.weekly], day, day, INTRADAY_MAX_LOSS)
     if windows["weekly"]:
-        trade([s for s in STRUCTURES if s.weekly], *windows["weekly"], None)
+        for s in STRUCTURES:
+            if s.weekly and s.start_day < len(windows["days"]) - 1:
+                trade([s], windows["days"][s.start_day], expiry, None)
     return trades, dropped
 
 
@@ -76,9 +78,9 @@ def run(folder: str, regimes: pd.DataFrame, minutes: pd.DataFrame, costs: Costs,
     jobs = []
     for i, expiry in enumerate(expiries):
         windows = holding_windows(days, expiries[i - 1] if i else None, expiry)
-        if windows["intraday"]:
+        if windows["days"]:
             following = expiries[i + 1] if i + 1 < len(expiries) else None
-            first, last = windows["intraday"][0], windows["intraday"][-1]
+            first, last = windows["days"][0], windows["days"][-1]
             spot = minutes["close"][str(first) : str(last)]
             jobs.append((expiry, following, windows, spot, directions))
     with ProcessPoolExecutor() as pool:
@@ -137,6 +139,29 @@ def scorecard(trades: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("structure")
 
 
+def variance_premium(trades: pd.DataFrame, minutes: pd.DataFrame) -> pd.DataFrame:
+    """Implied against realised volatility from each week's entry to its exit, in % of spot.
+
+    Implied is the straddle premium x sqrt(pi / 2) / spot. Realised uses 5-minute and
+    overnight moves.
+    """
+    weeks = trades[trades["structure"] == "weekly_straddle"].dropna(subset=["regime"])
+    closes = np.log(minutes["close"])
+    realised = []
+    for entry, exit_ in zip(weeks["entry"], weeks["exit"]):
+        moves = closes[entry:exit_].iloc[::5].diff()
+        realised.append((moves**2).sum() ** 0.5)
+    weeks = weeks.assign(
+        implied=weeks["straddle"] * (np.pi / 2) ** 0.5 / weeks["spot"] * 100,
+        realised=np.array(realised) * 100,
+    )
+    weeks["implied_higher"] = weeks["implied"] > weeks["realised"]
+    columns = ["implied", "realised", "implied_higher"]
+    table = weeks.groupby("regime")[columns].mean()
+    table.loc["all"] = weeks[columns].mean()
+    return table
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest the regime playbook.")
     parser.add_argument("data", help="folder with index/, options/ and daily.csv")
@@ -159,6 +184,8 @@ def main() -> None:
     print(scorecard(trades).round(2).to_string())
     print("\nRs per trade after costs, by regime")
     print(trades.pivot_table(index="structure", columns="regime", values="net").round().to_string())
+    print("\nImplied and realised volatility over the week, % of spot")
+    print(variance_premium(trades, minutes).round(2).to_string())
     if len(dropped):
         print("\nDropped\n" + dropped.groupby(["structure", "reason"]).size().to_string())
     if args.save:

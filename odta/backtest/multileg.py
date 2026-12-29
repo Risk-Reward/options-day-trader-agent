@@ -30,6 +30,7 @@ class Structure:
     weekly: bool
     regime: str  # where the playbook says to use it
     directional: bool = False  # legs are for an up move; a down move swaps calls and puts
+    start_day: int = 0  # weekly trades: trading days to wait after the previous expiry
 
 
 def _pair(side: int, width: float = 0.0, next_expiry: bool = False) -> tuple[Leg, Leg]:
@@ -46,7 +47,14 @@ STRUCTURES = (
     Structure("weekly_condor", CONDOR, True, HIGH_IV_RANGE),
     Structure("intraday_straddle", _pair(1), False, LOW_IV_RANGE),
     Structure("weekly_straddle", _pair(1), True, LOW_IV_RANGE),
-    Structure("weekly_calendar", _pair(-1) + _pair(1, next_expiry=True), True, LOW_IV_RANGE),
+    # The data for the next expiry starts on the second day of the week.
+    Structure(
+        "weekly_calendar",
+        _pair(-1) + _pair(1, next_expiry=True),
+        True,
+        LOW_IV_RANGE,
+        start_day=1,
+    ),
     Structure("weekly_debit_spread", (Leg("CE", 1), Leg("CE", -1, 1.0)), True, TREND, True),
 )
 
@@ -175,7 +183,7 @@ def _last_minute_of_day(index: pd.DatetimeIndex) -> np.ndarray:
 
 
 def holding_windows(days: list[date], previous: date | None, expiry: date) -> dict:
-    """Days on which expiry is the nearest one, and whether they allow a weekly trade.
+    """Days on which expiry is the nearest one, and whether they form a complete week.
 
     days must be sorted trading days. previous is the expiry before this one.
     """
@@ -191,4 +199,4 @@ def holding_windows(days: list[date], previous: date | None, expiry: date) -> di
     if complete:
         first_day = next(d for d in days if d > previous)
         complete = near[0] == first_day
-    return {"intraday": near, "weekly": (near[0], expiry) if complete else None}
+    return {"days": near, "weekly": complete}

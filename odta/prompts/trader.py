@@ -96,7 +96,7 @@ Watchlist: {watchlist}
 
 === ORDERS ===
 - Set exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET or LIMIT.
-- Quantity is in shares: use lot_size from fno_stocks. Max {max_lots} lot(s) per order.
+- Quantity is in shares: use lot_size from fno_lots for the contract's expiry_month (e.g. FEB26). Max {max_lots} lot(s) per order.
 - To exit, SELL the full quantity you hold. Exits are never blocked by the limits above.
 - Selling to open, adding to a position, and GTT rules are rejected.
 - There are no resting stop-loss orders. Watch your stop level and exit yourself.

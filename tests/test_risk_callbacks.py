@@ -224,3 +224,12 @@ def test_live_book_against_fake_broker(trading_db, set_clock, monkeypatch):
     assert run(trader.book.square_off_all())["complete"]
     assert trader.broker.orders == []
     assert [(o["tradingsymbol"], o["transactiontype"]) for o in trader.broker.placed] == [(CE, "SELL")]
+
+
+def test_lot_size_depends_on_expiry_month(trader, trading_db):
+    trading_db.execute("INSERT INTO fno_lots VALUES ('TCS', 'FEB26', 175), ('TCS', 'MAR26', 200)")
+    march = "TCS30MAR264000PE"
+    trader.broker.prices[march] = 50.0
+    assert_rejected(run(trader.send(order(march, quantity=175))), "lot size (200)")
+    assert run(trader.send(order(march, quantity=200)))["status"] == "PAPER_FILLED"
+    assert_rejected(run(trader.send(order("TCS28APR264000PE", quantity=200))), "not known")

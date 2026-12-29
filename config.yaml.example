@@ -2,7 +2,7 @@ llm:
   model: "gemini-3-pro-preview"
 
 database:
-  path: "./data/stocks.duckdb"  # Update with your database path
+  path: "./data/stocks.duckdb"  # Built by: python -m odta.market_data
 
 broker:
   mcp_server_path: "./angel-one-mcp-server"

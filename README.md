@@ -70,7 +70,7 @@ Edit `config.yaml`:
 llm:
   model: "gemini-3-pro-preview"  # Or any ADK-compatible model
 database:
-  path: "/path/to/stocks.duckdb"
+  path: "./data/stocks.duckdb"
 broker:
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
@@ -81,11 +81,19 @@ guardrails:
 mode: "paper"   # paper | live
 ```
 
-### 5. Initialize database
+### 5. Build the market database
 
 ```bash
-python -c "from odta.db.schema import initialize_database; initialize_database('path/to/stocks.duckdb')"
+python -m odta.market_data
 ```
+
+This builds `data/stocks.duckdb` from NSE's public end-of-day files: prices from January 2025
+(adjusted for splits, bonuses and demergers), index levels, lot sizes per expiry month, sectors
+and the F&O ban list. The first run takes several minutes. Run it again at any time to add what
+is new; `main.py` also does this at the start of each trading day. Close the agent first, because
+only one program can write to the database.
+
+NSE offers this data for information and personal use, so do not commit or share the database.
 
 ## Usage
 

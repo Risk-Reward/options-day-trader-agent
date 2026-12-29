@@ -88,7 +88,8 @@ def get_sector_sentiment(sector: str) -> dict:
     """Get sentiment for a specific sector by analyzing its constituent stocks.
 
     Args:
-        sector: Sector name (e.g., "Banking", "IT", "Auto", "Pharma")
+        sector: NSE sector name (e.g., "Financial Services", "Information Technology").
+            An unknown name returns the list of valid names.
 
     Returns:
         dict with top gainers, losers, and sector trend assessment
@@ -108,7 +109,14 @@ def get_sector_sentiment(sector: str) -> dict:
     ).fetchall()
 
     if not stocks:
-        return {"status": "error", "reason": f"No stocks found for sector: {sector}"}
+        sectors = conn.execute(
+            "SELECT DISTINCT sector FROM fno_stocks WHERE sector IS NOT NULL ORDER BY sector"
+        ).fetchall()
+        return {
+            "status": "error",
+            "reason": f"No stocks found for sector: {sector}",
+            "valid_sectors": [s[0] for s in sectors],
+        }
 
     gainers = [{"symbol": s[0], "change": f"{s[3]}%"} for s in stocks if s[3] and s[3] > 0][:3]
     losers = [{"symbol": s[0], "change": f"{s[3]}%"} for s in stocks if s[3] and s[3] < 0][-3:]

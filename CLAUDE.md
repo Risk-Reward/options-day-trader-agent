@@ -24,6 +24,9 @@ cp .env.example .env
 
 ### Database Initialization
 ```bash
+# Build the market database from NSE files, or add the missing days
+python -m odta.market_data
+
 # Initialize or migrate database schema
 python -c "from odta.db.schema import initialize_database; initialize_database('path/to/stocks.duckdb')"
 ```
@@ -103,12 +106,13 @@ daily_session (SequentialAgent)
 - Enforced in `odta/risk/callbacks.py` via `before_tool_callback` on trader_agent
 - Blocks new entries if: daily loss >= Rs 5,000 OR 2 positions are open. A sell that closes a position is never blocked by a limit
 - Positions and P&L come from `odta/risk/position_book.py` (paper table marked to the last price, or broker books), never from the LLM
-- Quantity is in shares and is checked against `fno_stocks.lot_size`; a missing lot size rejects the order
+- Quantity is in shares and is checked against `fno_lots` (or `fno_stocks.lot_size` if a stock has no monthly lots); a missing lot size rejects the order
 - Critical: callbacks run BEFORE broker tools, not after
 
 **Data Flow:**
 - DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`
-- `fno_stocks` is pre-populated with historical OHLCV (not managed by agent)
+- `odta/market_data.py` builds `fno_stocks`, `fno_lots` (lot size per expiry month), `daily_ohlcv` (adjusted, rebuilt on each refresh), `index_ohlcv` and `ban_list` from NSE files. `main.py` refreshes them at startup
+- `nse_daily_raw` holds prices as published. `price_adjustments` holds the split, bonus and demerger factors
 - Agent reads `fno_stocks` via `sql_agent` tool for market analysis
 - Agent writes to `trade_diary` (EOD), `decision_log` (throughout), `paper_positions` (paper mode only)
 
@@ -208,7 +212,7 @@ Test files mirror source structure:
 llm:
   model: "gemini-3-pro-preview"  # Or any ADK-compatible model
 database:
-  path: "/path/to/stocks.duckdb"
+  path: "./data/stocks.duckdb"
 broker:
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
@@ -227,7 +231,7 @@ mode: "paper"  # or "live"
 
 ## Common Gotchas
 
-1. **Database must exist before running**: The agent does NOT create `fno_stocks` table or populate historical data. Only creates `trade_diary`, `decision_log`, `paper_positions`, `ban_list`.
+1. **Database must exist before running**: Run `python -m odta.market_data` first. If NSE cannot be reached at startup, `main.py` continues with the stored data and logs a warning.
 
 2. **MCP server as git submodule**: Changes to Angel One MCP server code require committing in submodule repo, then updating parent repo reference.
 

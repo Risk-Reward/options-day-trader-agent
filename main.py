@@ -10,6 +10,7 @@ from google.genai import types
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
 from odta.db.schema import initialize_database
+from odta.market_data import MarketDataError, refresh as refresh_market_data
 from odta.risk.instruments import largest_lot_size
 from odta.utils.logger import setup_logger
 from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
@@ -30,12 +31,21 @@ async def main():
     print(f"Mode: {config.mode.upper()}")
     print(f"{'='*80}\n")
 
+    # Add the latest prices, lot sizes and ban list from NSE
+    try:
+        result = refresh_market_data(config.database.path)
+        logger.info(f"Market data up to {result['last']}, ban list for {result['ban_date']}")
+        if result["ban_date"] != datetime.now(IST).date():
+            logger.warning("The F&O ban list is not for today. Banned stocks may not be rejected.")
+    except MarketDataError as e:
+        logger.warning(f"Market data was not refreshed, using what is stored: {e}")
+
     # Initialize database (create new tables if needed)
     initialize_database(config.database.path)
     logger.info(f"Database initialized: {config.database.path}")
 
     if largest_lot_size() == 0:
-        logger.warning("fno_stocks.lot_size is not populated: every order will be rejected.")
+        logger.warning("No lot sizes in the database: every order will be rejected.")
 
     # Build agent tree
     root_agent = build_root_agent()

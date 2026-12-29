@@ -15,7 +15,7 @@ class LLMConfig(BaseModel):
 
 
 class DatabaseConfig(BaseModel):
-    path: str = "/Users/bhaveshghodasara/Development/price-vol-pattern/data/stocks.duckdb"
+    path: str = "./data/stocks.duckdb"
 
 
 class BrokerConfig(BaseModel):

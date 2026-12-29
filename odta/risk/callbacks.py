@@ -121,10 +121,10 @@ class RiskManager:
             if str(args.get(name, "")).upper() not in allowed:
                 return _reject(f"{name} must be {' or '.join(allowed)}.")
 
-        lot_size = lot_size_of(underlying)
+        lot_size = lot_size_of(symbol)
         if lot_size <= 0:
             return _reject(
-                f"Lot size for {underlying} is missing in fno_stocks. Pick another stock."
+                f"The lot size of {symbol} is not known. Pick another expiry or stock."
             )
         try:
             quantity = int(args.get("quantity", 0))
@@ -162,7 +162,7 @@ class RiskManager:
         if _is_banned(underlying):
             return _reject(f"{underlying} is in the F&O ban list. Cannot trade banned securities.")
 
-        max_quantity = lot_size_of(underlying) * limits.max_lots_per_order
+        max_quantity = lot_size_of(symbol) * limits.max_lots_per_order
         if int(args["quantity"]) > max_quantity:
             return _reject(
                 f"Max {limits.max_lots_per_order} lot(s) per order: {max_quantity} shares."

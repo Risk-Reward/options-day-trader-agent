@@ -48,3 +48,7 @@ The first run failed all five ideas, and raised two questions:
    the 2021 to 2026 option result cannot prove it. The test is the index alone on earlier years
    (before 24 May 2021) that no thread used for this. It holds only if the average move, in % of the
    index, is against the trend with a 95% interval that excludes zero.
+
+The earlier years confirmed the fade (561 days, see Result), so one more option rule is run once:
+**fade_itm_option**. It is trend_itm_option with the direction reversed and nothing else changed.
+Because the signal was found in 2021 to 2026, its option result there is optimistic by construction.

@@ -34,3 +34,17 @@ slippage per leg per side.
 
 Five ideas are tested, so an idea that passes must also hold at a 99% interval (0.05 / 5) to be
 called more than a candidate for paper trading. No rule is changed after the run.
+
+## Follow-up plan, written after the first NIFTY run and before the follow-up runs
+
+The first run failed all five ideas, and raised two questions:
+
+1. **Do they fail on SENSEX too?** Same rules on SENSEX weekly expiries (from August 2023), lot 20,
+   strikes in steps of 100, the in-the-money option 500 points in, and 1.5 points of slippage. Same
+   pass mark, except that only 2024 onwards has a full year, so the two halves are split at the
+   middle of the sample.
+2. **Is fading the trend better than following it?** After a 10-day trend, NIFTY moved against the
+   trend between 09:31 and 15:00 (17 points a day on average, 382 days). This was seen in the data, so
+   the 2021 to 2026 option result cannot prove it. The test is the index alone on earlier years
+   (before 24 May 2021) that no thread used for this. It holds only if the average move, in % of the
+   index, is against the trend with a 95% interval that excludes zero.

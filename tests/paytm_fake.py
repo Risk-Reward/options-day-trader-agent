@@ -1,7 +1,7 @@
 """A local stand-in for Paytm Money: login, instrument list, prices and the live feed.
 
 Its answers follow Paytm Money's published Python client. They were not recorded from the
-real service.
+real service. Only the instrument list was checked against the real file.
 """
 
 import json
@@ -50,7 +50,7 @@ def master_csv() -> str:
                     name = f"{stock} {expiry.strftime('%d %b').upper()} {strike} {side}"
                     lines.append(
                         f"{token},{stock}-{expiry.strftime('%b%Y')}-{strike}-{side[0]}E,{name},XX,"
-                        f"0.05,500,OPTSTK,D,NSE,0,0,{expiry.isoformat()},{float(strike)},0"
+                        f"0.05,500,OPTSTK,D,NSE,0,0,{expiry.isoformat()} 14:00:00,{float(strike)},0"
                     )
     return "\n".join(lines) + "\n"
 

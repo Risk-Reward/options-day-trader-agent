@@ -90,4 +90,4 @@ git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git 
 python -m odta.backtest nifty-banknifty-intraday-data
 ```
 
-The data repository is public, with no licence stated in its README. No data is copied here.
+The data repository states an MIT licence. No data is copied here.

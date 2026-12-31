@@ -30,6 +30,7 @@ def set_clock(monkeypatch):
             "odta.risk.position_book",
             "odta.risk.stop_watcher",
             "odta.tools.paper_tracker",
+            "odta.agents.llm",
             "odta.agents.loop_controller",
             "odta.agents.market_gate",
             "odta.agents.trader",

@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 
@@ -14,7 +15,9 @@ from odta.agents.square_off import SquareOffAgent
 from odta.models.config import load_config
 from odta.risk.callbacks import RiskManager
 from odta.risk.instruments import largest_lot_size
-from odta.risk.position_book import PositionBook
+from odta.risk.position_book import BrokerError, PositionBook
+
+logger = logging.getLogger("odta")
 
 
 # These give real prices and simulated orders. They have no code that sends an order.
@@ -76,7 +79,16 @@ def build_root_agent():
     book = PositionBook(broker_tools, config.mode)
     risk_manager = RiskManager(book, config.guardrails)
 
+    async def connect_if_holding(callback_context):
+        """After a restart with a position open, its stop must work during pre-market too."""
+        if book.is_paper and await book.open_positions():
+            try:
+                await book.connect()
+            except BrokerError as e:
+                logger.warning("Stops are not watched until the broker connects: %s", e)
+
     pre_market = build_pre_market_agent(config)
+    pre_market.before_agent_callback = connect_if_holding
     market_gate = MarketGateAgent(name="market_gate", book=book)
     trader = build_trader_agent(config, broker_tools, risk_manager)
     loop_ctrl = LoopController(

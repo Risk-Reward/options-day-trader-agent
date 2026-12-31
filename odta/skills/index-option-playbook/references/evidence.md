@@ -39,6 +39,19 @@ The gain comes from holding for days, which you cannot do. As a five-day option 
 NIFTY BANK trades at the money made Rs 3,875 each (95% range -5,730 to 16,486), and 32 NIFTY 50 trades lost
 Rs 964 each (-4,511 to 2,990). Every version had a trade that lost over Rs 15,000.
 
+## Sneaky Pivot
+
+| Version | Market | Trades | Rs per trade | 95% range |
+|---|---|---|---|---|
+| Opening | NIFTY | 250 | -38 | -487 to 419 |
+| Opening | SENSEX | 133 | -202 | -835 to 442 |
+| Any time of day | NIFTY | 434 | -396 | -635 to -147 |
+| Any time of day | SENSEX | 245 | -425 | -743 to -97 |
+
+On index prices before costs, the opening version made 0.14 times the risk per trade on NIFTY 50 (558 trades,
+2015 to April 2026, 95% range 0.02 to 0.26). On NIFTY BANK its range includes zero. That gain is too small to
+pay for an option. Rules and limits: `docs/strategies/sneaky_pivot.md`.
+
 ## Earlier tests
 
 | Setup | Rs per trade | Where |

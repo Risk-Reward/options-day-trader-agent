@@ -11,7 +11,7 @@ from tests.test_session_flow import BUY, Day
 
 def test_references_named_in_the_skill_exist():
     skill = load_skill_from_dir(PLAYBOOK)
-    named = set(re.findall(r"references/([\w.]+\.md)", skill.instructions))
+    named = set(re.findall(r"references/([\w.-]+\.md)", skill.instructions))
     assert named == set(skill.resources.list_references())
 
 

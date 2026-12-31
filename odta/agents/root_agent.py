@@ -58,7 +58,8 @@ def _build_angel_one_toolset(config) -> McpToolset:
                     "DRY_RUN_MODE": "true" if is_paper else "false",
                     "MAX_ORDER_QUANTITY": _max_order_quantity(config),
                 },
-            )
+            ),
+            timeout=60,
         ),
     )
 

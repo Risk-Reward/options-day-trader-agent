@@ -25,9 +25,11 @@ class ScriptedLlm(BaseLlm):
     model: str = "gemini-2.5-flash"
     script: list = []
     turns: int = 0
+    requests: list = []
 
     async def generate_content_async(self, llm_request, stream=False):
         self.turns += 1
+        self.requests.append(str(llm_request.contents) + str(llm_request.config.system_instruction))
         action = self.script.pop(0) if self.script else "done"
         if isinstance(action, Exception):
             raise action
@@ -143,3 +145,27 @@ def test_square_off_works_after_the_llm_fails(trading_db, tmp_path, monkeypatch,
     assert trading_db.execute("SELECT option_symbol, status FROM paper_positions").fetchall() == [
         (CE, "CLOSED")
     ]
+
+
+def test_failed_news_search_does_not_end_the_session(
+    trading_db, tmp_path, monkeypatch, set_clock
+):
+    """Both ways to reach the news agent: the pre-market step and the trader's tool."""
+    day = Day(tmp_path, monkeypatch, set_clock(8, 50))
+    quota = RuntimeError("429 RESOURCE_EXHAUSTED")
+    day.root.find_agent("news_analyst").model.script = [quota]
+    news_tool = next(
+        t for t in day.root.find_agent("trader").tools if getattr(t, "name", "") == "news_analyst"
+    )
+    news_tool.agent.model = ScriptedLlm(script=[quota])
+    day.trader.script = [("news_analyst", {"request": "news on RELIANCE"}), BUY]
+
+    state = asyncio.run(day.run())
+
+    assert "NEWS UNAVAILABLE" in state["news_analysis"]
+    finalizer = day.root.find_agent("watchlist_finalizer").model
+    assert "NEWS UNAVAILABLE" in finalizer.requests[0]
+    assert "NEWS UNAVAILABLE" in day.trader.requests[0]
+    assert news_tool.agent.model.turns == 1
+    assert state[StateKeys.STOP_REASON] == "square_off_time"
+    assert trading_db.execute("SELECT status FROM paper_positions").fetchall() == [("CLOSED",)]

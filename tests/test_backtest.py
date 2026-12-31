@@ -131,7 +131,8 @@ def test_loader_reads_files_in_subfolders_and_drops_short_sessions(tmp_path):
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / "NIFTY.txt").write_text(rows("2022-01-03", 300))
     (tmp_path / "NIFTY.txt").write_text(rows("2022-10-24", 60))
-    (tmp_path / "a" / "nifty.TXT").write_text("20220105 091659;1;1;1;1;1\n")  # skipped
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "nifty.TXT").write_text("20220105 091659;1;1;1;1;1\n")  # skipped
     loaded = load_minutes(str(tmp_path), "NIFTY.txt")
     assert set(loaded.index.date) == {date(2022, 1, 3)}
     assert loaded.index[0].time() == time(9, 16)

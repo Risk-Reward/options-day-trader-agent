@@ -227,7 +227,7 @@ Test files mirror source structure:
 **config.yaml** (user-editable):
 ```yaml
 llm:
-  model: "gemini-3-pro-preview"  # Or any ADK-compatible model
+  model: "gemini-3.6-flash"  # Or any ADK-compatible model
 database:
   path: "./data/stocks.duckdb"
 broker:

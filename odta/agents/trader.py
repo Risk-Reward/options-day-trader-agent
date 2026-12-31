@@ -18,9 +18,10 @@ from odta.tools.charts import generate_chart, generate_index_chart
 from odta.tools.paper_tracker import get_paper_positions, set_stop_loss
 from odta.tools.time_helpers import get_current_time
 from odta.prompts.trader import trader_instruction
+from odta.agents.llm import NOT_DONE, TRADER_PATIENCE, build_model, continue_without_model
 from odta.agents.messages import text_content
 from odta.agents.news import build_news_agent
-from odta.constants import IST
+from odta.constants import IST, StateKeys
 
 PLAYBOOK = Path(__file__).parent.parent / "skills" / "index-option-playbook"
 
@@ -49,18 +50,23 @@ def build_trader_agent(config, broker_tools, risk_manager):
     if config.mode == "paper":
         native_tools += [get_paper_positions, set_stop_loss]
 
-    def stop_at_square_off(callback_context, llm_request):
-        """End a long trader turn at square-off time, so that square-off can start."""
+    def check_before_model_call(callback_context, llm_request):
+        """End a long turn at square-off time, and never trade without a watchlist."""
         if datetime.now(IST).strftime("%H:%M") >= config.guardrails.square_off_time:
             return LlmResponse(content=text_content("Square-off time reached."))
+        state = callback_context.state
+        watchlist = state.get(StateKeys.WATCHLIST)
+        if not watchlist or NOT_DONE in (watchlist, state.get("watchlist_candidates")):
+            return LlmResponse(content=text_content("No watchlist today, so no trading."))
         return None
 
     return LlmAgent(
-        model=config.llm.model,
+        model=build_model(config, TRADER_PATIENCE),
+        on_model_error_callback=continue_without_model,
         name="trader",
         instruction=trader_instruction,
         tools=[broker_tools, SkillToolset(skills=[load_skill_from_dir(PLAYBOOK)])] + native_tools,
-        before_model_callback=stop_at_square_off,
+        before_model_callback=check_before_model_call,
         before_tool_callback=risk_manager.before_tool,
         after_tool_callback=risk_manager.after_tool,
         output_key="trader_output",

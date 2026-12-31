@@ -138,6 +138,7 @@ daily_session (SequentialAgent)
 - `trader.py` - Main LlmAgent with all tools + risk callback
 - `loop_controller.py` - BaseAgent for time/P&L checks, adaptive sleep logic
 - `eod.py` - End-of-day square off and diary writing
+- `llm.py` - The Gemini model of every agent. It retries overloads (503), timeouts and per-minute quotas. If they last, or the daily quota is used up, the agent's turn is skipped, and the loop, stops and square-off go on. The trader does not trade without a watchlist
 - `news.py` - Isolated LlmAgent for news. `news.source` picks `nse_filings` (default, free) or `google_search` (needs a billed Gemini key, and must be in a separate agent)
 
 **odta/tools/**: Native Python tools (not MCP)

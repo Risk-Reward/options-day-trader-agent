@@ -34,6 +34,11 @@ class GuardrailsConfig(BaseModel):
     pre_market_start: str = PRE_MARKET_START_STR
 
 
+class NewsConfig(BaseModel):
+    # nse_filings is free. google_search needs billing on the Gemini API key's project.
+    source: Literal["nse_filings", "google_search"] = "nse_filings"
+
+
 class MonitorConfig(BaseModel):
     """The live chart page. It runs in paper mode only."""
 
@@ -48,6 +53,7 @@ class AppConfig(BaseModel):
     broker: BrokerConfig = BrokerConfig()
     guardrails: GuardrailsConfig = GuardrailsConfig()
     monitor: MonitorConfig = MonitorConfig()
+    news: NewsConfig = NewsConfig()
     mode: str = "paper"
 
     @model_validator(mode="after")

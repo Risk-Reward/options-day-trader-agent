@@ -10,7 +10,7 @@ root_agent (SequentialAgent: "daily_session")
 ├── pre_market_agent (SequentialAgent)
 │     ├── diary_reader (LlmAgent)      → reads past trades, outputs learnings
 │     ├── market_scanner (LlmAgent)    → queries DB, analyzes regime, shortlists
-│     ├── news_agent (LlmAgent)        → Google Search (isolated, ADK limitation)
+│     ├── news_agent (LlmAgent)        → NSE company filings, or Google Search
 │     └── watchlist_finalizer (LlmAgent) → consolidates into 2-5 stocks
 │
 ├── trading_loop (LoopAgent)
@@ -34,7 +34,7 @@ root_agent (SequentialAgent: "daily_session")
 | Database | DuckDB |
 | Indicators | pandas-ta |
 | Charts | mplfinance + Gemini Vision |
-| News | Gemini Google Search Grounding |
+| News | NSE company filings (free), or Gemini Google Search Grounding |
 | Dashboard | Next.js (Phase 1d) |
 
 ## Setup
@@ -115,12 +115,19 @@ guardrails:
   max_open_positions: 2
   max_lots_per_order: 1
   square_off_time: "15:00"
+news:
+  source: "nse_filings"   # nse_filings | google_search
 monitor:
   enabled: true
   host: "127.0.0.1"
   port: 8765
 mode: "paper"   # paper | live
 ```
+
+**News.** `nse_filings` is free and needs no key: company announcements, board meeting dates, results
+filings and ex-dates, from NSE. It has no press, analyst, sector or global news. In the morning it
+also misses most filings made after about 16:30 the day before, and the agent is told so.
+`google_search` covers the wider news, but needs billing on the Gemini API key's project.
 
 ### 5. Build the market database
 

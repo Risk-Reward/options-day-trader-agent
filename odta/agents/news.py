@@ -5,7 +5,8 @@ from google.adk.models import LlmResponse
 from google.adk.tools import google_search
 
 from odta.agents.messages import text_content
-from odta.prompts.news import NEWS_INSTRUCTION
+from odta.prompts.news import FILINGS_INSTRUCTION, NEWS_INSTRUCTION
+from odta.tools.company_news import get_company_news
 
 logger = logging.getLogger("odta")
 
@@ -22,11 +23,12 @@ def continue_without_news(callback_context, llm_request, error):
 
 
 def build_news_agent(config):
+    search = config.news.source == "google_search"
     return LlmAgent(
         model=config.llm.model,
         name="news_analyst",
-        instruction=NEWS_INSTRUCTION,
-        tools=[google_search],
+        instruction=NEWS_INSTRUCTION if search else FILINGS_INSTRUCTION,
+        tools=[google_search if search else get_company_news],
         output_key="news_analysis",
         on_model_error_callback=continue_without_news,
     )

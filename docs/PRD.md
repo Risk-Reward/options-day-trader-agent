@@ -279,6 +279,8 @@ Output: { "iv": 0.23, "delta": 0.45, "gamma": 0.008, "theta": -12.5, "vega": 3.2
 
 ### 5.4 News Tool (Gemini Google Search Grounding)
 
+> Since 31 Dec 2026 the default source is NSE company filings (`odta/tools/company_news.py`). The design below applies when `news.source` is `google_search`.
+
 **Purpose:** Search for real-time stock news, market events, and sector developments.
 
 **Implementation:** Uses Gemini's built-in `google_search` grounding tool — NOT a separate news API. When the agent needs news, Gemini automatically searches Google and returns grounded results with source citations.

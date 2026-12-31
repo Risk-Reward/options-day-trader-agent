@@ -9,13 +9,22 @@ from odta.db.connection import get_db_connection
 _CONTRACT = re.compile(r"^\d{2}[A-Z]{3}\d+(\.\d+)?(CE|PE)$")
 
 
+def is_nifty_option(option_symbol: str) -> bool:
+    symbol = option_symbol.upper()
+    return symbol.startswith("NIFTY") and bool(_CONTRACT.match(symbol[len("NIFTY"):]))
+
+
 def underlying_of(option_symbol: str) -> str | None:
-    """Return the F&O stock behind an option symbol, or None if it is not a stock option.
+    """Return the F&O stock or NIFTY behind an option symbol, or None if it has neither.
+
+    This only reads the symbol. Whether the agent may trade it is decided in callbacks.py.
 
     Matching against fno_stocks is needed because a symbol cannot be split by
     pattern alone (360ONE contains digits) and a ticker can itself end in CE (RELIANCE).
     """
     option_symbol = option_symbol.upper()
+    if is_nifty_option(option_symbol):
+        return "NIFTY"
     rows = get_db_connection().execute("SELECT symbol FROM fno_stocks").fetchall()
     matches = [
         symbol

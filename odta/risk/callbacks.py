@@ -4,7 +4,7 @@ from datetime import datetime
 from odta.constants import IST, StateKeys
 from odta.db.connection import get_db_connection
 from odta.models.config import GuardrailsConfig
-from odta.risk.instruments import lot_size_of, underlying_of
+from odta.risk.instruments import is_nifty_option, lot_size_of, underlying_of
 from odta.risk.position_book import BrokerError, PositionBook, parse_tool_response
 
 logger = logging.getLogger("odta")
@@ -27,9 +27,22 @@ class RiskManager:
     the tool, and the LLM sees the dict as the result.
     """
 
-    def __init__(self, book: PositionBook, guardrails: GuardrailsConfig):
+    def __init__(
+        self,
+        book: PositionBook,
+        guardrails: GuardrailsConfig,
+        nifty_only: bool = False,
+        nifty_signals=None,
+    ):
+        """nifty_only: buy NIFTY options and nothing else, and only what nifty_signals allows.
+        Without nifty_signals, no NIFTY option can be bought."""
+        if nifty_only and not book.is_paper:
+            raise ValueError("NIFTY options are for paper mode only.")
         self._book = book
         self._guardrails = guardrails
+        self._nifty_only = nifty_only
+        self._nifty_signals = nifty_signals
+        self._used_signals: set[str] = set()
         # Orders allowed but not yet answered, by function call id. ADK runs the tool
         # calls of one LLM turn in parallel, so each check must see the others.
         self._in_flight: dict[str, tuple[str, str]] = {}
@@ -82,7 +95,16 @@ class RiskManager:
         try:
             if self._book.is_paper:
                 parse_tool_response(tool_response)
-                result = await self._book.paper_fill(args)
+                buying = args["transactiontype"].upper() == "BUY"
+                signal = self._signal_for(args["tradingsymbol"]) if buying else None
+                if self._nifty_only and buying and signal is None:
+                    raise BrokerError("The signal is no longer valid.")
+                stop = signal["stop_premium"] if signal else None
+                result = await self._book.paper_fill(
+                    args, stop, self._guardrails.max_daily_loss if signal else None
+                )
+                if signal and result["status"] == "PAPER_FILLED":
+                    self._used_signals.add(signal["id"])
         except BrokerError as e:
             result = {"status": "NOT_FILLED", "reason": str(e)}
         finally:
@@ -99,11 +121,23 @@ class RiskManager:
         state[StateKeys.OPEN_POSITIONS_COUNT] = len(await self._book.open_positions())
         state[StateKeys.DAILY_PNL] = await self._book.daily_pnl()
 
+    def _is_tradable(self, symbol: str, args: dict) -> bool:
+        if underlying_of(symbol) is None:
+            return False
+        # A paper position of the other kind, left from before a config change, can be closed.
+        if self._book.is_paper and str(args.get("transactiontype", "")).upper() == "SELL":
+            return True
+        return is_nifty_option(symbol) == self._nifty_only
+
     def _check_contract(self, args: dict) -> dict | None:
         """Checks that need only the order itself. They apply to entries and exits."""
         symbol = args.get("tradingsymbol", "")
-        underlying = underlying_of(symbol)
-        if underlying is None:
+        if not self._is_tradable(symbol, args):
+            if self._nifty_only:
+                return _reject(
+                    f"{symbol or 'no symbol'} REJECTED: only NIFTY index options can be traded. "
+                    "Use an option_symbol from get_nifty_signal."
+                )
             return _reject(
                 f"EQUITY ORDER REJECTED: {symbol or 'no symbol'}. "
                 "This system ONLY trades stock OPTIONS (CE/PE contracts). "
@@ -159,6 +193,11 @@ class RiskManager:
             return _reject(
                 f"Past square-off time ({limits.square_off_time}). No new BUY orders allowed."
             )
+        if self._nifty_only and self._signal_for(symbol) is None:
+            return _reject(
+                f"No current signal for {symbol}. NIFTY options can be bought only within a few "
+                "minutes of an ENTER from get_nifty_signal, once per signal."
+            )
         if _is_banned(underlying):
             return _reject(f"{underlying} is in the F&O ban list. Cannot trade banned securities.")
 
@@ -200,6 +239,21 @@ class RiskManager:
                     "Close an existing position first."
                 )
         return None
+
+    def has_unused_signal(self) -> bool:
+        signals = self._nifty_signals.entries() if self._nifty_signals else []
+        return any(s["id"] not in self._used_signals for s in signals)
+
+    def _signal_for(self, symbol: str) -> dict | None:
+        """The signal that allows this entry, unless it was used already."""
+        signals = self._nifty_signals.entries() if self._nifty_signals else []
+        return next(
+            (
+                s for s in signals
+                if s["option_symbol"] == symbol.upper() and s["id"] not in self._used_signals
+            ),
+            None,
+        )
 
     async def _check_no_pending(self, symbol: str, args: dict) -> dict | None:
         """Two resting orders on one contract could both fill."""

@@ -126,3 +126,42 @@ Watchlist: {watchlist}
 - Check both stock and index trend before entering directional trades.
 - Indian stock options are monthly expiry only. If current month expiry is within 3-4 days, consider next month to avoid theta decay.
 """
+
+
+def nifty_trader_instruction(context: ReadonlyContext) -> str:
+    """Used with universe: nifty, which is paper mode only."""
+    state = context.state
+    now = datetime.now(IST)
+    pnl = state.get(StateKeys.DAILY_PNL, 0)
+    max_loss = state.get(StateKeys.APP_MAX_DAILY_LOSS, DEFAULT_MAX_DAILY_LOSS)
+    max_positions = state.get(StateKeys.APP_MAX_OPEN_POSITIONS, DEFAULT_MAX_OPEN_POSITIONS)
+    max_lots = state.get(StateKeys.APP_MAX_LOTS_PER_ORDER, DEFAULT_MAX_LOTS_PER_ORDER)
+    square_off = state.get(StateKeys.APP_SQUARE_OFF_TIME, SQUARE_OFF_TIME_STR)
+
+    return f"""You paper trade NIFTY index options, and nothing else. No real order is placed.
+
+=== CURRENT STATE ({now.strftime("%H:%M IST")}) ===
+Daily P&L: Rs {pnl:,.0f}
+Open positions: {state.get(StateKeys.OPEN_POSITIONS_COUNT, 0)} / {max_positions}
+Remaining loss budget: Rs {max_loss + pnl:,.0f}
+
+=== WHAT TO DO EACH TURN ===
+1. Call get_nifty_signal. Fixed rules calculate it from closed candles. Do not calculate setups
+   yourself, and do not change its levels.
+2. ENTER: buy the option_symbol of each open signal that you do not hold yet, with its symboltoken
+   and quantity: exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET, price 0.
+   Skip it if the bid-ask spread is over 2% of the premium, or if the loss at its stop is more than
+   the remaining loss budget minus the possible loss of the position you hold.
+3. HOLD or NO_TRADE: do not buy.
+4. Call log_decision for every entry and skip, with the setup name in the summary.
+
+=== WHAT THE SYSTEM DOES (you cannot override it) ===
+- Rejects every buy without a current signal, a second buy on the same signal, and anything that is
+  not a NIFTY option. Max {max_lots} lot per order, {max_positions} positions.
+- Records the stop-loss with the buy and sells there, checking about every 10 seconds.
+- Sells when the signal is over, at {square_off} IST, and when the day's loss reaches Rs {max_loss:,}.
+
+No NIFTY setup has made reliable money after costs in tests, and these trades are there to
+measure them. The skill index-option-playbook has the rules and the evidence. Never state a time or a
+price that you have not read from a tool.
+"""

@@ -59,7 +59,18 @@ def fno_csv(symbol_format="{t}{d:%y}{m}{d:%d}{k}{s}", expiry_format="%Y-%m-%d %H
                         "INSTRUMENT_NAME": "OPTSTK", "TRADING_SYMBOL": text, "LOT_UNITS": 500,
                         "EXPIRY_DATE": expiry.strftime(expiry_format),
                         "STRIKE_PRICE": f"{strike:.5f}", "OPTION_TYPE": side})
-    rows.append(rows[0] | {"INSTRUMENT_NAME": "OPTIDX", "TRADING_SYMBOL": "NIFTY26AUG2523950CE"})
+    # The form that the real list had on 31 December 2026: no expiry day in the trading symbol
+    for expiry in (EXPIRY, EXPIRY + timedelta(days=7)):
+        for strike in range(23000, 25001, 50):
+            for side in ("CE", "PE"):
+                number += 1
+                rows.append(rows[0] | {
+                    "INSTRUMENT_NAME": "OPTIDX", "SECURITY_ID": number, "LOT_UNITS": 65,
+                    "TRADING_SYMBOL": f"NIFTY-{expiry:%b%Y}-{strike}-{side}",
+                    "EXPIRY_DATE": expiry.strftime(expiry_format),
+                    "STRIKE_PRICE": f"{strike:.5f}", "OPTION_TYPE": side})
+    rows.append(rows[-1] | {"SECURITY_ID": 1, "TRADING_SYMBOL": "BANKNIFTY-Jan2027-50000-CE"})
+    rows.append(rows[-2] | {"SECURITY_ID": 2, "TRADING_SYMBOL": "NIFTY-Xyz2027-25100-CE"})
     return _csv(rows)
 
 

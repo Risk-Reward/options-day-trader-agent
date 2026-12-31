@@ -25,6 +25,8 @@ Do not enter on any of these alone, whatever the source claims:
 - Straddle bought at 09:30, 11:20, or 13:30 on expiry day ("gamma blast")
 - Out-of-the-money option on an expiry-afternoon breakout ("hero zero"). It won 8% of the time
 - Following a 10-day index trend from 09:30 to 15:00. The index moved against the trend on average
+- Buying an uptrend's pullback to the 20-day average (J Law's idea) and selling the same day. The index
+  itself did not rise by 15:00, before any option cost
 
 Straddle, strangle, iron fly, iron condor, credit spread, calendar and ratio trades need a sold leg.
 You cannot place them, so do not copy one leg of them.

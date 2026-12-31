@@ -23,6 +23,20 @@ NIFTY is 24 May 2021 to 2 July 2026. SENSEX is August 2023 to 2 July 2026.
   every year. The option trade still fails: its range includes zero on NIFTY, it lost on SENSEX, and
   2025 supplies three quarters of the NIFTY profit.
 
+## J Law pullback, index only
+
+Uptrend, then a pullback to the 20-day average. Move from 09:31, in % of the index, before any option
+cost. January 2015 to April 2026. Rules: `docs/strategies/index_pullback.md`.
+
+| Index | Held | Signals | Average | 95% range | Other uptrend days |
+|---|---|---|---|---|---|
+| NIFTY 50 | To 15:00 | 200 | -0.02 | -0.10 to 0.06 | -0.05 |
+| NIFTY 50 | Five days | 202 | 0.36 | -0.01 to 0.72 | 0.17 |
+| NIFTY BANK | To 15:00 | 230 | -0.01 | -0.10 to 0.09 | -0.02 |
+| NIFTY BANK | Five days | 233 | 0.60 | 0.25 to 1.09 | 0.12 |
+
+The gain comes from holding for days, which you cannot do. It has not been tested with options.
+
 ## Earlier tests
 
 | Setup | Rs per trade | Where |

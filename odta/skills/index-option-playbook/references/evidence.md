@@ -23,6 +23,25 @@ NIFTY is 24 May 2021 to 2 July 2026. SENSEX is August 2023 to 2 July 2026.
   every year. The option trade still fails: its range includes zero on NIFTY, it lost on SENSEX, and
   2025 supplies three quarters of the NIFTY profit.
 
+## Rules taken from video transcripts, same day
+
+Rules, and which parts were derived: `docs/strategies/video_rules.md`.
+
+| Setup | NIFTY trades | NIFTY | 95% range | SENSEX trades | SENSEX | 95% range |
+|---|---|---|---|---|---|---|
+| Rs 50 option after a 10-point rise | 326 | 26 | -150 to 199 | 219 | -42 | -122 to 38 |
+| Rs 180 option at 09:30 | 731 | -54 | -164 to 55 | 484 | -135 | -198 to -74 |
+| Expiry morning range breakout | 235 | -140 | -429 to 157 | 115 | 148 | -314 to 618 |
+| Quiet expiry, straddle breakout | 101 | -220 | -437 to 29 | 47 | -115 | -380 to 147 |
+| Indicator stack | 592 | 300 | -57 to 659 | 318 | 233 | -343 to 826 |
+| Doji after a pullback, 3 minutes | 752 | -169 | -212 to -126 | 415 | -137 | -196 to -74 |
+
+**Indicator stack** is the best result so far, and still not a pass. It made money in both halves on both
+indices, but both ranges include zero, and five trades supply half of the NIFTY profit and more than all of
+the SENSEX profit. Its worst trades lost Rs 7,868 and Rs 14,916, because the price can jump past the Rs 5,000
+exit. On index prices from 2015 to 23 May 2021, before option costs, it made 0.03% per trade on NIFTY 50
+(735 trades, -0.01% to 0.08%), so it failed that check. NIFTY BANK made 0.10% (698 trades, 0.04% to 0.17%).
+
 ## J Law pullback, index only
 
 Uptrend, then a pullback to the 20-day average. Move from 09:31, in % of the index, before any option

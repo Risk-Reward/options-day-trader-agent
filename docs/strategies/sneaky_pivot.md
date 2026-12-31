@@ -9,7 +9,7 @@ beyond them, and the words one chart, one timeframe, one entry model. It gives n
 The rules below come from written versions of the strategy it names, which traces back to a video by The
 Rumers about a US futures trader called Doug: [PyneSys](https://pynesys.io/myth-busting/sneaky-pivot-strategy-tested/)
 and [a TradingView script](https://www.tradingview.com/script/Ogenmkcs-Sneaky-Pivot-4-Lines-3-Candles-HR/).
-The Hindi video itself was not seen, so its rules may differ.
+The original was later read as a transcript and matches the opening version. The Hindi video was not found.
 
 PyneSys tested it on US markets from 2024 to 2026: +0.03 times the risk per trade before costs, and a loss
 at a round-trip cost of 0.05%. It did no better than random directions at the 95% level.

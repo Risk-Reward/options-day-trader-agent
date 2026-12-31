@@ -9,13 +9,14 @@ runs to yesterday's high. The put side is the mirror.
 |---|---|---|
 | Lines | Yesterday's high and low, and the next high and low beyond them | Screenshot of the video |
 | Shape | A dip below yesterday's low today, then a rise to yesterday's high | Screenshot of the video |
-| Timeframe | 15 minutes | Written versions of the strategy |
-| Trigger | Break of the turning candle's high | Written versions |
-| Stop | Below the low of the dip | Written versions |
-| Target | Yesterday's high | Written versions, and it fits the screenshot |
+| Timeframe | 15 minutes | Original video |
+| Trigger | Break of the turning candle's high | Original video |
+| Stop | Below the low of the dip | Original video |
+| Target | Yesterday's high, or the next high beyond it | Original video. The test used yesterday's high |
 | Indian hours, 15:00 exit, option choice | See below | Derived for this agent |
 
-The Hindi video was not seen. Its own rules may differ.
+The original is in English, by The Rumers. It also accepts a first candle that only comes close to the line, which
+was not tested. The Hindi video was not found, so its own rules may differ.
 
 ## Signal
 

@@ -5,7 +5,7 @@ description: Tested rules for buying NIFTY, BANKNIFTY and SENSEX options intrada
 
 # Index option playbook
 
-You can only buy options, 1 lot per order, and everything closes at square-off. Seventeen setups were
+You can only buy options, 1 lot per order, and everything closes at square-off. Twenty-three setups were
 tested on real option prices with those charges. **None has passed**, so the default is no index
 option trade. Numbers are in `references/evidence.md`, and sources in `references/sources.md`.
 
@@ -26,6 +26,10 @@ Do not enter on any of these alone, whatever the source claims:
 - Out-of-the-money option on an expiry-afternoon breakout ("hero zero"). It won 8% of the time
 - Following a 10-day index trend from 09:30 to 15:00. The index moved against the trend on average
 - Sneaky Pivot, a reversal at yesterday's high or low. Log it as in step 4
+- Buying a call or put because its premium rose 10 points from Rs 50, or broke Rs 180 at 09:30
+- On expiry day, buying the option that breaks its own morning high, or the side a straddle breakout points
+  to after a quiet morning
+- A doji after a pullback on the 3-minute chart
 - Buying an uptrend's pullback to the 20-day average (J Law's idea) and selling the same day. The index
   itself did not rise by 15:00, before any option cost
 
@@ -70,6 +74,17 @@ This goes against the general rule not to fight the trend. Log it anyway: that i
 2. From 10:15 to 14:45, a one-minute close above that option's own high is a signal to buy it. One
    signal per side.
 3. Exit when the premium closes at or below its range low, at 15:00, or when the loss reaches Rs 5,000.
+
+**indicator_stack** (any day, 5-minute index candles, from a video by DD Nifty)
+1. Call side: a candle closes above supertrend (10, 3), above yesterday's pivot level R1 and above the
+   upper Bollinger band (20, 2), with RSI (14) above 70. R1 = 2 x P - yesterday's low, where
+   P = (yesterday's high + low + close) / 3.
+2. Put side: the mirror. Below supertrend, S1 (2 x P - yesterday's high) and the lower band, RSI below 30.
+3. The signal fires if the index breaks that candle's high (call) or low (put) within the next 5 minutes, up
+   to 14:45. One signal per side per day.
+4. Log the option priced nearest to 1% of the index. Exit when a candle closes on the other side of
+   supertrend, at 15:00, or when the loss reaches Rs 5,000.
+5. With fewer than 40 complete candles, counting yesterday's, log no signal.
 
 **sneaky_pivot_opening**: follow the signal steps in `references/sneaky-pivot.md`.
 

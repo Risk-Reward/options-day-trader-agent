@@ -33,3 +33,19 @@ The table is in `odta/skills/index-option-playbook/references/evidence.md`.
 
 The script is `strategy-ideas/index_pullback.py` in the project files. Prices are from
 https://huggingface.co/datasets/BharathPESU/nifty50-1min-data (MIT).
+
+## Option test of the five-day NIFTY BANK trade: plan, committed before the run
+
+Same signal. Weekly NIFTY BANK options ended in November 2024, so this uses monthly expiries.
+
+1. At 09:31 on the signal day, buy a call of the first monthly expiry at least 14 days away. Sell at
+   15:20 on the fifth trading day. Skip signals while a trade is open.
+2. Two versions: at the money, and 1,000 points in the money. Strikes are in steps of 100.
+3. 1 lot of 30, December 2026 charges, and 2 points of slippage per side. No stop loss.
+4. A signal with no option traded in the previous 5 minutes at entry is dropped and counted. An option
+   that is not trading at exit is valued at its intrinsic value.
+
+It passes if the average net result is above zero with a 95% interval above zero (97.5% interval, because
+two versions are tested), it is positive in both 2021 to 2023 and 2024 to 2026, and it beats the same
+trade on uptrend days without a pullback. The index gain was already seen on these years, so a pass
+would still need forward testing.

@@ -152,6 +152,12 @@ def test_index_and_bad_input(nse):
     assert news(*[f"S{n}" for n in range(11)])["status"] == "error"
 
 
+def test_an_unexpected_failure_is_returned_not_raised(nse, monkeypatch):
+    monkeypatch.setattr(company_news, "_collect", lambda *a: 1 / 0)
+    assert "No news was checked" in news("MPHASIS")["reason"]
+    assert news("MPHASIS", days_back="a week")["status"] == "error"
+
+
 @pytest.mark.parametrize("source,tool", [
     ("nse_filings", "get_company_news"), ("google_search", "google_search"),
 ])

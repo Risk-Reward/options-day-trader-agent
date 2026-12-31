@@ -286,10 +286,14 @@ async def get_company_news(symbols: list[str], days_back: int = 3) -> dict:
         dict with status, as_of, source, not_covered (hours or files that are missing), and
         companies: by symbol, the announcements, board_meetings, ex_dates and results_filed
     """
-    wanted = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
-    if not wanted or len(wanted) > MAX_SYMBOLS:
-        return {"status": "error", "reason": f"Give 1 to {MAX_SYMBOLS} NSE symbols per call."}
-    # In a thread: the downloads must not hold up the stop-loss watcher.
-    return await asyncio.to_thread(
-        _collect, wanted, min(max(days_back, 1), 7), datetime.now(IST)
-    )
+    try:
+        wanted = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+        if not wanted or len(wanted) > MAX_SYMBOLS:
+            return {"status": "error", "reason": f"Give 1 to {MAX_SYMBOLS} NSE symbols per call."}
+        # In a thread: the downloads must not hold up the stop-loss watcher.
+        return await asyncio.to_thread(
+            _collect, wanted, min(max(int(days_back), 1), 7), datetime.now(IST)
+        )
+    except Exception as e:  # an error raised by a tool would end the trading session
+        logger.exception("Company news failed")
+        return {"status": "error", "reason": f"No news was checked: {e}. Do not assume there is none."}

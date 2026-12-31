@@ -169,3 +169,19 @@ def test_failed_news_search_does_not_end_the_session(
     assert news_tool.agent.model.turns == 1
     assert state[StateKeys.STOP_REASON] == "square_off_time"
     assert trading_db.execute("SELECT status FROM paper_positions").fetchall() == [("CLOSED",)]
+
+
+def test_failed_nse_filings_do_not_end_the_session(trading_db, tmp_path, monkeypatch, set_clock):
+    def offline(*args):
+        raise OSError("offline")
+
+    monkeypatch.setattr("odta.tools.company_news.download", offline)
+    day = Day(tmp_path, monkeypatch, set_clock(8, 50))
+    news = day.root.find_agent("news_analyst").model
+    news.script = [("get_company_news", {"symbols": ["RELIANCE"]}), "no filings were read"]
+
+    state = asyncio.run(day.run())
+
+    assert "no news was checked" in news.requests[1]
+    assert state["news_analysis"] == "no filings were read"
+    assert state[StateKeys.STOP_REASON] == "square_off_time"

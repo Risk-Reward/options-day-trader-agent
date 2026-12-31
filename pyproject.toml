@@ -19,6 +19,7 @@ dependencies = [
     "six",  # mplfinance needs it but does not declare it
     "httpx",
     "websockets>=14",
+    "keyring",  # Windows Credential Manager, for the INDmoney MPIN
 ]
 
 [project.optional-dependencies]

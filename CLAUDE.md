@@ -106,7 +106,7 @@ daily_session (SequentialAgent)
 
 *INDmoney* (`odta/broker/indmoney/`, paper mode only):
 - `server.py` subclasses the Paytm Money broker and serves the same tools, so `place_order` is simulated here too. A change to the Paytm Money server changes both
-- `login.py` asks for MPIN and TOTP code and stores only the token. That token could place orders (INDmoney has no read-only one), so never add an order call without the owner's approval
+- `login.py` asks for the TOTP code daily. The owner chose to keep the MPIN in the Windows password store (`keyring`). Never store the TOTP secret. That token could place orders (INDmoney has no read-only one), so never add an order call without the owner's approval
 - Candles come from INDmoney's history. `symboltoken` is INDmoney's scrip code, such as `NFO_51011`
 
 *Angel One*:
@@ -268,7 +268,7 @@ mode: "paper"  # or "live"
 **.env** (secrets, never commit):
 - `GOOGLE_API_KEY` - Gemini API key
 - `PAYTM_API_KEY`, `PAYTM_API_SECRET` - Used by the Paytm Money login only
-- `INDMONEY_CLIENT_ID` - Used by the INDmoney login. `INDMONEY_ACCESS_TOKEN` is the alternative without TOTP
+- `INDMONEY_CLIENT_ID` - Optional: the INDmoney login asks for it once and keeps it in `~/.odta`. `INDMONEY_ACCESS_TOKEN` is the alternative without TOTP
 - `ANGEL_ONE_*` - Broker credentials (used by MCP server subprocess)
 - `DRY_RUN_MODE` - "true" for paper, "false" for live (also set in config.yaml mode)
 

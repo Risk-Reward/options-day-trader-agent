@@ -64,17 +64,22 @@ Set `broker.name` in `config.yaml` to `indmoney`, `paytm_money` or `angel_one`.
 no code that sends an INDmoney order.
 
 1. On the [INDstocks access token page](https://www.indstocks.com/app/api-trading/access-tokens), claim API access and set up TOTP.
-2. Put the Client ID from that page in `.env` as `INDMONEY_CLIENT_ID`.
-3. Every trading day, test the connection. It asks for your MPIN and 6-digit code, and saves neither:
+2. Keep the page open. The first login asks for the Client ID that it shows, and remembers it.
+3. Log in once a day with the 6-digit code from your authenticator app. The first login also asks for
+   your MPIN and keeps it in Windows' password store (Credential Manager):
 
 ```bash
 python -m odta.broker.indmoney.login          # log in, then test the connection
 python -m odta.broker.indmoney.login --check  # only test the login
+python -m odta.broker.indmoney.login --forget # remove the stored MPIN, Client ID and token
 ```
 
 `python main.py` asks for the same login if you have not done it. The token expires at 07:00 IST.
 INDmoney has no read-only token, and accepts orders only from a static IP address registered on that
 page. Prices do not need one, so leave the static IP empty.
+
+On Windows, double-click `start-agent.bat` each morning. It asks for the login if there is none and
+starts the agent. Nothing has to be copied from the website or into `.env`.
 
 **Paytm Money** gives live prices with simulated orders. It cannot place real orders.
 

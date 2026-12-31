@@ -1,6 +1,7 @@
 # Buy-only rules taken from video transcripts: test plan and result
 
-**Status: plan, written and committed before the first run.**
+**Status: no rule passed. None is connected to the trading agent as an order.** The plan and the follow-up were
+each committed before their run.
 
 ## Question
 
@@ -44,3 +45,27 @@ indices, with 95% intervals that include zero. One further test, on years this t
   move in the trade's direction, in % of the index, from one minute after the signal to one minute after
   the exit. The signal holds only if the average is above zero with a 95% interval that excludes zero.
 - Bank Nifty over the same years is reported as a second look, not as a pass condition.
+
+## Result
+
+The full table is in `odta/skills/index-option-playbook/references/evidence.md`. No rule met the pass mark on
+either index.
+
+- indicator_stack made Rs 300 per trade on NIFTY (95% range -57 to 659) and Rs 233 on SENSEX (-343 to 826).
+- The follow-up failed: 0.034% per trade on NIFTY from 2015 to 23 May 2021 (735 trades, -0.011% to 0.080%).
+  Bank Nifty, the second look, made 0.102% (698 trades, 0.035% to 0.170%).
+- It is logged as a signal for forward testing. It gets no order.
+- The other five lost money after costs on at least one index.
+
+SENSEX shares most of its days and moves with NIFTY, so it is a weak second check.
+
+## Limits
+
+- The transcripts miss whatever was shown only on screen. Parts marked derived are mine.
+- Option Buying by Theta Gainers (`cpGQRKPOnXo`) was not tested, because the video keeps its trigger hidden.
+- The put-call ratio with VWAP (`u_TGW73x9Uk`, `x4pm7l2f3SU`) was not tested.
+
+## Run it
+
+`strategy-ideas/video_rules.py` and `strategy-ideas/indicator_stack_index.py` in the project files, with this
+repository on PYTHONPATH. Data is as in `long_option_ideas.md`.

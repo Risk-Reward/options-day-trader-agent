@@ -94,6 +94,7 @@ class FakeIndmoney:
         self.tokens = {"token"}
         self.candles: dict[str, list] = {}  # code -> [(datetime, open, high, low, close, volume)]
         self.requests: list[tuple[str, str]] = []
+        self.locked = False
         self.broken = {"/user/profile"}  # seen on the real service
         self.windows: list[tuple[int, int]] = []
         fake = self
@@ -114,6 +115,11 @@ class FakeIndmoney:
                 fake.requests.append(("POST", self.path))
                 if self.path != "/generate/token" or self.headers["x-api-key"] != "client":
                     return self._answer(403, {"message": "Invalid client"})
+                if fake.locked:
+                    return self._answer(400, {"message": "Too many failed attempts. Locked for "
+                                                         "15 minutes."})
+                if body["mpin"] != "1234":
+                    return self._answer(400, {"message": "Invalid PIN."})
                 if body != {"mpin": "1234", "totp": "654321"}:
                     return self._answer(400, {"message": "Invalid TOTP code."})
                 fake.tokens = {"new-token"}

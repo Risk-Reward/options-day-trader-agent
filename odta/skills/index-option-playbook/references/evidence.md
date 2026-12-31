@@ -35,7 +35,9 @@ cost. January 2015 to April 2026. Rules: `docs/strategies/index_pullback.md`.
 | NIFTY BANK | To 15:00 | 230 | -0.01 | -0.10 to 0.09 | -0.02 |
 | NIFTY BANK | Five days | 233 | 0.60 | 0.25 to 1.09 | 0.12 |
 
-The gain comes from holding for days, which you cannot do. It has not been tested with options.
+The gain comes from holding for days, which you cannot do. As a five-day option trade it also failed: 17
+NIFTY BANK trades at the money made Rs 3,875 each (95% range -5,730 to 16,486), and 32 NIFTY 50 trades lost
+Rs 964 each (-4,511 to 2,990). Every version had a trade that lost over Rs 15,000.
 
 ## Earlier tests
 

@@ -1,7 +1,7 @@
 # J Law pullback idea on the index: test plan and result
 
-**Status: fails for a same-day trade. The five-day hold passes on NIFTY BANK and just misses on NIFTY 50.**
-The plan was committed before the run.
+**Status: rejected. The same-day trade gains nothing, and the five-day trade fails the pass mark once real
+option prices and costs are used.** Each plan was committed before its run.
 
 J Law buys strong US stocks when they pull back on low volume to an area where several supports meet,
 such as the 20-day average, and holds for days to months. An index has no traded volume, no sector and
@@ -28,8 +28,7 @@ The table is in `odta/skills/index-option-playbook/references/evidence.md`.
 - **Same day:** no gain on either index, so the agent cannot use the idea.
 - **Five days:** 0.60% on NIFTY BANK (95% range 0.25% to 1.09%) and 0.36% on NIFTY 50 (-0.01% to 0.72%). Both
   beat the other uptrend days. The effect was weaker from 2021 onwards: 0.28% and 0.27%.
-- An option test of the five-day hold is still needed. It would lose time value every day, and it only
-  matters if the agent may hold overnight.
+- The option test of the five-day hold is below.
 
 The script is `strategy-ideas/index_pullback.py` in the project files. Prices are from
 https://huggingface.co/datasets/BharathPESU/nifty50-1min-data (MIT).
@@ -62,3 +61,21 @@ planned test cannot be done with this data. Two smaller tests replace it, fixed 
 
 The pass mark stays the same. These options are much closer to expiry than planned, so they lose time
 value faster. A fail here does not rule out a longer-dated option.
+
+### Option result
+
+1 lot, after costs, Rs per trade, one trade at a time, May 2021 to July 2026.
+
+| Trade | Trades | Net | 95% range | 2021-23 | 2024-26 | Worst trade |
+|---|---|---|---|---|---|---|
+| NIFTY BANK, at the money | 17 | 3,875 | -5,730 to 16,486 | 536 | 8,646 | -19,816 |
+| NIFTY BANK, in the money | 14 | 1,827 | -14,197 to 21,213 | -2,626 | 6,280 | -38,031 |
+| NIFTY 50, at the money | 32 | -964 | -4,511 to 2,990 | -2,575 | 457 | -15,196 |
+| NIFTY 50, in the money | 32 | 575 | -4,661 to 6,015 | -3,301 | 3,995 | -25,884 |
+
+- No version passes: every range includes zero.
+- The NIFTY BANK result is not evidence of a gain. Only 17 trades could be priced and 75 signals could not.
+- Every version had a trade that lost at least three times the agent's Rs 5,000 daily limit.
+- A longer-dated NIFTY BANK option stays untested, because this data does not price it.
+
+The script is `strategy-ideas/index_pullback_options.py` in the project files.

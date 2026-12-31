@@ -7,6 +7,7 @@ from google.adk.tools import agent_tool
 from odta.tools.sql_agent import query_database
 from odta.tools.greeks import calculate_greeks
 from odta.tools.indicators import calculate_indicator
+from odta.tools.live_market import get_live_market
 from odta.tools.market_sentiment import get_market_regime, get_sector_sentiment
 from odta.tools.trade_diary import read_trade_diary, write_trade_diary
 from odta.tools.decision_logger import log_decision
@@ -27,6 +28,7 @@ def build_trader_agent(config, broker_tools, risk_manager):
         query_database,
         calculate_greeks,
         calculate_indicator,
+        get_live_market,
         get_market_regime,
         get_sector_sentiment,
         read_trade_diary,

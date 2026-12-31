@@ -30,6 +30,7 @@ root_agent (SequentialAgent: "daily_session")
 | Orchestration | Google ADK |
 | LLM | Configurable (any ADK-compatible model) |
 | Broker | Paytm Money (paper only) or Angel One, via MCP server |
+| Live market context | NSE MCP server (index, India VIX, breadth) |
 | Database | DuckDB |
 | Indicators | pandas-ta |
 | Charts | mplfinance + Gemini Vision |

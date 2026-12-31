@@ -144,6 +144,7 @@ daily_session (SequentialAgent)
 - `decision_logger.py` - Log all agent decisions to decision_log table
 - `paper_tracker.py` - Track simulated positions in paper mode
 - `market_sentiment.py` - Sentiment analysis utilities
+- `live_market.py` - Live NIFTY, BANKNIFTY, India VIX, sectors and breadth from NSE's MCP server (cash market only, no key). Values older than 5 minutes are withheld. NSE's second server (daily price history) is not used: its prices are unadjusted, and `odta/market_data.py` already loads the same files
 
 **odta/risk/**: Risk management
 - `callbacks.py` - `before_tool_callback` function for trader_agent (blocks violations)

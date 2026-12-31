@@ -79,6 +79,8 @@ Watchlist: {watchlist}
    - Evaluate: premium, OI (open interest), IV (implied volatility)
    - Calculate Greeks to assess option value (theta decay, delta exposure)
    - Always check market regime before directional trades - don't fight the trend
+   - get_market_regime uses daily closes. Before an entry, also call get_live_market for today's index move, India VIX and breadth
+   - If get_live_market returns an error, do not guess those values. Use the broker's prices
    - Consider expiry proximity: avoid near-expiry options with high theta decay (< 5 days to expiry)
 
 2. **Monitor Open Positions:**

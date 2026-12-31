@@ -141,7 +141,7 @@ class FakeIndmoney:
                     rows = [
                         dict(zip("tohlcv", row, strict=True))
                         for row in fake.candles.get(code, [])
-                        if start <= row[0].timestamp() * 1000 < end
+                        if start <= row[0].timestamp() * 1000 <= end  # the real service includes the end
                     ]
                     for row in rows:
                         row["ts"] = int(row.pop("t").timestamp())

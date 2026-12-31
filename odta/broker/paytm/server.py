@@ -16,7 +16,12 @@ from mcp.server.fastmcp import FastMCP
 from odta.broker.paytm import session as paytm_session
 from odta.broker.paytm.api import QuoteClient
 from odta.broker.paytm.candles import CandleStore, PriceFeed
-from odta.broker.paytm.instruments import Instrument, SecurityMaster, load_security_master
+from odta.broker.paytm.instruments import (
+    WATCHED_INDICES,
+    Instrument,
+    SecurityMaster,
+    load_security_master,
+)
 from odta.broker.paytm.session import PaytmError
 from odta.constants import IST
 
@@ -47,6 +52,8 @@ def _depth_price(row: dict, side: str) -> float | None:
 
 class PaytmBroker:
     """Connects on first use, so that the server starts even when the login has expired."""
+
+    name = "Paytm Money"
 
     def __init__(self):
         self._lock = asyncio.Lock()
@@ -87,7 +94,7 @@ class PaytmBroker:
         row = (await self._quotes.quotes([instrument])).get(instrument.token)
         if row is None:
             raise PaytmError(f"No price for {instrument.symbol}.")
-        await self._feed.record([instrument])
+        await self._watch(instrument)
         ohlc = row.get("ohlc") or {}
         return {
             "exchange": instrument.exchange,
@@ -99,7 +106,12 @@ class PaytmBroker:
             **{k: ohlc.get(k) for k in ("open", "high", "low", "close")},
         }
 
-    async def candles(self, token: str, interval: str, start: str, end: str) -> dict:
+    async def _watch(self, instrument: Instrument) -> None:
+        """Record candles of an instrument from now on."""
+        await self._feed.record([instrument])
+
+    @staticmethod
+    def _candle_request(interval: str, start: str, end: str) -> tuple[int, datetime, datetime]:
         minutes = INTERVALS.get(interval.upper())
         if minutes is None:
             raise PaytmError(
@@ -110,6 +122,10 @@ class PaytmBroker:
             first, last = (datetime.strptime(t.strip(), "%Y-%m-%d %H:%M") for t in (start, end))
         except ValueError as e:
             raise PaytmError("fromdate and todate must look like 2026-01-31 09:15.") from e
+        return minutes, first, last
+
+    async def candles(self, token: str, interval: str, start: str, end: str) -> dict:
+        minutes, first, last = self._candle_request(interval, start, end)
         await self.connect()
         instrument = self._master.by_token.get(token)
         if instrument is None:
@@ -144,6 +160,8 @@ class PaytmBroker:
             ]
         else:
             raise PaytmError("exchange must be NSE (shares and indices) or NFO (stock options).")
+        # A search for NIFTY can match more than the maximum: keep the main indices in it.
+        matches.sort(key=lambda i: i.symbol.replace(" ", "") not in WATCHED_INDICES)
         return [self._describe(i) for i in matches[:MAX_SEARCH_RESULTS]]
 
     async def _near_the_money(
@@ -220,7 +238,7 @@ class PaytmBroker:
         # Only for buys: nothing here may stop a position from being closed.
         if order["transactiontype"].upper() == "BUY" and quantity % instrument.lot_size:
             raise PaytmError(
-                f"Paytm Money's lot size for {instrument.symbol} is {instrument.lot_size}, "
+                f"{self.name}'s lot size for {instrument.symbol} is {instrument.lot_size}, "
                 f"and {quantity} is not a multiple of it."
             )
         return {"status": "dry_run", "message": "Simulated, nothing was sent", "params": order}
@@ -288,10 +306,10 @@ async def get_candle_data(
 ) -> dict:
     """Get intraday candles as [time, open, high, low, close, volume].
 
-    The candles are recorded by this system from live prices, because the broker has no
-    candle history. Stocks with options and the main indices are recorded whenever the
-    agent runs. An option contract is recorded from the first time you ask for its price
-    or candles. forming_candle is not finished yet. incomplete_candles have gaps.
+    With Paytm Money, candles exist only for the times this system was recording: stocks
+    with options and the main indices whenever the agent runs, an option contract from the
+    first time you ask for its price or candles. Read the notes in the answer.
+    forming_candle is not finished yet. incomplete_candles have gaps.
 
     Args:
         exchange: NSE or NFO
@@ -374,8 +392,15 @@ async def place_order(
         return {"error": str(e)}
 
 
-if __name__ == "__main__":
+def serve(new_broker: PaytmBroker) -> None:
+    """Run the server with this broker behind the tools."""
+    global broker
+    broker = new_broker
     logging.basicConfig(level=logging.INFO)  # to stderr: stdout carries the MCP protocol
     for name in ("httpx", "mcp"):
         logging.getLogger(name).setLevel(logging.WARNING)
     mcp.run()
+
+
+if __name__ == "__main__":
+    serve(broker)

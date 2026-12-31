@@ -29,7 +29,7 @@ root_agent (SequentialAgent: "daily_session")
 |-----------|-----------|
 | Orchestration | Google ADK |
 | LLM | Configurable (any ADK-compatible model) |
-| Broker | Paytm Money (paper only) or Angel One, via MCP server |
+| Broker | INDmoney or Paytm Money (both paper only), or Angel One, via MCP server |
 | Live market context | NSE MCP server (index, India VIX, breadth) |
 | Database | DuckDB |
 | Indicators | pandas-ta |
@@ -58,7 +58,23 @@ cp .env.example .env
 
 ### 3. Connect a broker
 
-Set `broker.name` in `config.yaml` to `paytm_money` or `angel_one`.
+Set `broker.name` in `config.yaml` to `indmoney`, `paytm_money` or `angel_one`.
+
+**INDmoney** gives live prices and one-minute candle history, with simulated orders. This project has
+no code that sends an INDmoney order.
+
+1. On the [INDstocks access token page](https://www.indstocks.com/app/api-trading/access-tokens), claim API access and set up TOTP.
+2. Put the Client ID from that page in `.env` as `INDMONEY_CLIENT_ID`.
+3. Every trading day, test the connection. It asks for your MPIN and 6-digit code, and saves neither:
+
+```bash
+python -m odta.broker.indmoney.login          # log in, then test the connection
+python -m odta.broker.indmoney.login --check  # only test the login
+```
+
+`python main.py` asks for the same login if you have not done it. The token expires at 07:00 IST.
+INDmoney has no read-only token, and accepts orders only from a static IP address registered on that
+page. Prices do not need one, so leave the static IP empty.
 
 **Paytm Money** gives live prices with simulated orders. It cannot place real orders.
 
@@ -92,7 +108,7 @@ llm:
 database:
   path: "./data/stocks.duckdb"
 broker:
-  name: "paytm_money"   # paytm_money | angel_one
+  name: "indmoney"   # indmoney | paytm_money | angel_one
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
   max_daily_loss: 5000

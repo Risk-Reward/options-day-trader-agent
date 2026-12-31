@@ -17,10 +17,17 @@ from odta.risk.instruments import largest_lot_size
 from odta.risk.position_book import PositionBook
 
 
+# These give real prices and simulated orders. They have no code that sends an order.
+PAPER_BROKER_SERVERS = {
+    "paytm_money": "odta.broker.paytm.server",
+    "indmoney": "odta.broker.indmoney.server",
+}
+
+
 def _build_broker_toolset(config) -> McpToolset:
     """Connect to the MCP server of the configured broker."""
-    if config.broker.name == "paytm_money":
-        return _build_paytm_toolset(config)
+    if config.broker.name in PAPER_BROKER_SERVERS:
+        return _build_paper_toolset(config)
     return _build_angel_one_toolset(config)
 
 
@@ -29,13 +36,12 @@ def _max_order_quantity(config) -> str:
     return str(largest_lot_size() * config.guardrails.max_lots_per_order)
 
 
-def _build_paytm_toolset(config) -> McpToolset:
-    """Paytm Money: real prices, simulated orders. It has no code that sends an order."""
+def _build_paper_toolset(config) -> McpToolset:
     return McpToolset(
         connection_params=StdioConnectionParams(
             server_params=StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "odta.broker.paytm.server"],
+                args=["-m", PAPER_BROKER_SERVERS[config.broker.name]],
                 env={**os.environ, "MAX_ORDER_QUANTITY": _max_order_quantity(config)},
             ),
             timeout=60,

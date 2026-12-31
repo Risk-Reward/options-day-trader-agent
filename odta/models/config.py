@@ -21,7 +21,7 @@ class DatabaseConfig(BaseModel):
 
 
 class BrokerConfig(BaseModel):
-    name: Literal["angel_one", "paytm_money"] = "angel_one"
+    name: Literal["angel_one", "paytm_money", "indmoney"] = "angel_one"
     # Used by angel_one only
     mcp_server_path: str = "./angel-one-mcp-server"
 
@@ -51,9 +51,9 @@ class AppConfig(BaseModel):
     mode: str = "paper"
 
     @model_validator(mode="after")
-    def paytm_money_is_paper_only(self):
-        if self.broker.name == "paytm_money" and self.mode != "paper":
-            raise ValueError("paytm_money supports paper mode only. Set mode to paper.")
+    def only_angel_one_can_go_live(self):
+        if self.broker.name != "angel_one" and self.mode != "paper":
+            raise ValueError(f"{self.broker.name} supports paper mode only. Set mode to paper.")
         return self
 
 

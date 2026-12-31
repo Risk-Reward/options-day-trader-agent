@@ -7,6 +7,8 @@ from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
 from google.genai import types
 
+from odta.broker.indmoney import login as indmoney_login
+from odta.broker.indmoney.session import IndmoneyError
 from odta.broker.paytm import session as paytm_session
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
@@ -26,6 +28,11 @@ async def main():
         try:
             paytm_session.load()
         except paytm_session.LoginRequired as e:
+            raise SystemExit(str(e))
+    elif config.broker.name == "indmoney":
+        try:
+            indmoney_login.ensure_login()
+        except IndmoneyError as e:
             raise SystemExit(str(e))
 
     # Setup logger with timestamped log file

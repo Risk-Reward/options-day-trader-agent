@@ -25,6 +25,10 @@ from odta.broker.paytm.instruments import (
 from odta.broker.paytm.session import PaytmError
 from odta.constants import IST
 
+# Keep this import here. On Windows, loading scipy hangs once the server reads its input, so an
+# import inside a tool made the first option chain of every start time out.
+from odta.tools.greeks import calculate_greeks
+
 logger = logging.getLogger("odta.paytm")
 
 INTERVALS = {
@@ -251,8 +255,6 @@ class PaytmBroker:
 
 def _greeks(spot: float, contract: Instrument, entry: dict) -> dict:
     """Greeks at the middle of bid and ask, or at the last price if either is missing."""
-    from odta.tools.greeks import calculate_greeks  # scipy is slow to load
-
     bid, ask = entry["bid"], entry["ask"]
     premium = (bid + ask) / 2 if bid and ask else entry["ltp"]
     days = (contract.expiry - datetime.now(IST).date()).days

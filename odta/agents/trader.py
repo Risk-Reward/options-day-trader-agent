@@ -1,8 +1,11 @@
 from datetime import datetime
+from pathlib import Path
 
 from google.adk.agents import LlmAgent
 from google.adk.models import LlmResponse
+from google.adk.skills import load_skill_from_dir
 from google.adk.tools import agent_tool
+from google.adk.tools.skill_toolset import SkillToolset
 
 from odta.tools.sql_agent import query_database
 from odta.tools.greeks import calculate_greeks
@@ -18,6 +21,8 @@ from odta.prompts.trader import trader_instruction
 from odta.agents.messages import text_content
 from odta.agents.news import build_news_agent
 from odta.constants import IST
+
+PLAYBOOK = Path(__file__).parent.parent / "skills" / "index-option-playbook"
 
 
 def build_trader_agent(config, broker_tools, risk_manager):
@@ -54,7 +59,7 @@ def build_trader_agent(config, broker_tools, risk_manager):
         model=config.llm.model,
         name="trader",
         instruction=trader_instruction,
-        tools=[broker_tools] + native_tools,
+        tools=[broker_tools, SkillToolset(skills=[load_skill_from_dir(PLAYBOOK)])] + native_tools,
         before_model_callback=stop_at_square_off,
         before_tool_callback=risk_manager.before_tool,
         after_tool_callback=risk_manager.after_tool,

@@ -210,18 +210,20 @@ def load_daily_files(conn, start: date, today: date) -> None:
 
 
 def parse_lots(content: bytes) -> pd.DataFrame:
-    """Lot size per stock and expiry month. NSE changes lots from one month to the next."""
+    """Lot size of NIFTY and each stock, per expiry month. NSE changes lots from one month to the next."""
     rows = [[c.strip() for c in row] for row in csv.reader(io.StringIO(content.decode("latin1")))]
-    # Index contracts come first, then a second header row, then the stocks.
+    # Index contracts come first, then a second header row, then the stocks. The two parts can
+    # have different months.
     header = next((i for i, row in enumerate(rows) if row[1:2] == ["Symbol"]), None)
     if header is None:
         raise MarketDataError("The NSE lot size file has no stock section")
-    months = [m.replace("-", "").upper() for m in rows[header][2:]]
+    nifty = [row for row in rows[:header] if row[1:2] == ["NIFTY"]]
     return pd.DataFrame(
         [
-            (row[1], row[0], position, month, int(lot))
-            for row in rows[header + 1:]
-            for position, (month, lot) in enumerate(zip(months, row[2:]))
+            (row[1], row[0], position, month.replace("-", "").upper(), int(lot))
+            for months, part in ((rows[0], nifty), (rows[header], rows[header + 1:]))
+            for row in part
+            for position, (month, lot) in enumerate(zip(months[2:], row[2:]))
             if month and lot
         ],
         columns=["symbol", "company_name", "position", "expiry_month", "lot_size"],
@@ -250,7 +252,7 @@ def load_stock_list(conn, now: datetime) -> None:
         INSERT INTO fno_stocks (symbol, company_name, lot_size, sector, last_updated)
         SELECT l.symbol, l.company_name, l.lot_size, s.Industry, ?
         FROM lots l LEFT JOIN sectors s ON s.Symbol = l.symbol
-        WHERE l.position = 0
+        WHERE l.position = 0 AND l.symbol <> 'NIFTY'
         """,
         [updated],
     )

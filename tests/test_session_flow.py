@@ -68,7 +68,8 @@ class Day:
         self.trader = ScriptedLlm()
         for name in ("diary_reader", "market_scanner", "news_analyst", "watchlist_finalizer",
                      "eod_agent"):
-            self.root.find_agent(name).model = ScriptedLlm()
+            if agent := self.root.find_agent(name):  # universe nifty has fewer agents
+                agent.model = ScriptedLlm()
         self.root.find_agent("trader").model = self.trader
 
     async def run(self):

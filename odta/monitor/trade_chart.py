@@ -9,6 +9,7 @@ It only reads. A failure here is logged and shown on the page, and never stops t
 import asyncio
 import json
 import logging
+import os
 import threading
 from dataclasses import asdict
 from datetime import datetime
@@ -39,6 +40,11 @@ def _minute(at: datetime) -> float:
     return round(at.hour * 60 + at.minute + at.second / 60, 2)
 
 
+class ChartServer(ThreadingHTTPServer):
+    # On Windows this option lets two programs share one port, so a busy port goes unnoticed.
+    allow_reuse_address = os.name != "nt"
+
+
 class TradeMonitor:
     def __init__(
         self, book, config, read_watchlist=None, refresh_seconds: float = REFRESH_SECONDS
@@ -52,7 +58,7 @@ class TradeMonitor:
         self._candles: dict[str, tuple[str, list[Bar]]] = {}  # token -> (minute read, candles)
         self._tokens: dict[str, str] = {}
         self._json = b"null"
-        self._server: ThreadingHTTPServer | None = None
+        self._server: ChartServer | None = None
         self._task: asyncio.Task | None = None
         self._stopping = asyncio.Event()
 
@@ -61,7 +67,7 @@ class TradeMonitor:
     def start(self) -> None:
         host, port = self._config.monitor.host, self._config.monitor.port
         try:
-            self._server = ThreadingHTTPServer((host, port), self._handler())
+            self._server = ChartServer((host, port), self._handler())
         except OSError as e:
             logger.warning("Live chart page not started on %s:%s: %s", host, port, e)
         else:

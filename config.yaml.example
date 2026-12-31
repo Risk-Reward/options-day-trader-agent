@@ -1,5 +1,5 @@
 llm:
-  model: "gemini-3-pro-preview"
+  model: "gemini-3.6-flash"  # every agent uses this one. Change it here only
 
 database:
   path: "./data/stocks.duckdb"  # Built by: python -m odta.market_data

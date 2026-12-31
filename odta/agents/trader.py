@@ -23,7 +23,14 @@ from odta.agents.messages import text_content
 from odta.agents.news import build_news_agent
 from odta.constants import IST, StateKeys
 
-PLAYBOOK = Path(__file__).parent.parent / "skills" / "index-option-playbook"
+SKILLS = Path(__file__).parent.parent / "skills"
+PLAYBOOK = SKILLS / "index-option-playbook"
+# One for each agent behind the NIFTY signals (odta/strategy/nifty_team.py)
+NIFTY_SKILLS = [
+    SKILLS / name
+    for name in ("nifty-levels", "nifty-market-state", "nifty-fake-move",
+                 "nifty-entry-exit-pair", "nifty-risk")
+]
 
 
 def _nifty_tools(config, signals) -> list:
@@ -75,6 +82,7 @@ def build_trader_agent(config, broker_tools, risk_manager, nifty_signals=None):
         native_tools = _nifty_tools(config, nifty_signals)
     else:
         native_tools = _stock_tools(config)
+    skills = [PLAYBOOK, *(NIFTY_SKILLS if nifty_signals else [])]
 
     def check_before_model_call(callback_context, llm_request):
         """End a long turn at square-off time, and never trade without a watchlist."""
@@ -94,7 +102,8 @@ def build_trader_agent(config, broker_tools, risk_manager, nifty_signals=None):
         on_model_error_callback=continue_without_model,
         name="trader",
         instruction=nifty_trader_instruction if nifty_signals else trader_instruction,
-        tools=[broker_tools, SkillToolset(skills=[load_skill_from_dir(PLAYBOOK)])] + native_tools,
+        tools=[broker_tools, SkillToolset(skills=[load_skill_from_dir(s) for s in skills])]
+        + native_tools,
         before_model_callback=check_before_model_call,
         before_tool_callback=risk_manager.before_tool,
         after_tool_callback=risk_manager.after_tool,

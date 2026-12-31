@@ -261,25 +261,30 @@ def sneaky_pivot(
     return None, f"{side} signal if the index trades {'above' if side == 'CE' else 'below'} {level:.2f}"
 
 
-def support_and_resistance(
-    today: pd.DataFrame, spot: float, previous_high: float, previous_low: float
-) -> tuple[float | None, float | None]:
-    """The nearest turning point below and above the price that no later candle closed beyond.
-
-    A turning point is a five-minute low (high) with two higher lows (lower highs) on each side.
-    Yesterday's low and high count too.
-    """
+def swings(today: pd.DataFrame) -> tuple[list[float], list[float]]:
+    """Today's five-minute turning points that no later candle has closed beyond."""
     five = five_minutes(today)
     lows, highs, closes = (five[c].to_numpy() for c in ("low", "high", "close"))
-    supports, resistances = [previous_low], [previous_high]
+    below, above = [], []
     for i in range(2, len(five) - 2):
         around = [i - 2, i - 1, i + 1, i + 2]
         if (lows[i] < lows[around]).all() and (closes[i + 1:] >= lows[i]).all():
-            supports.append(lows[i])
+            below.append(float(lows[i]))
         if (highs[i] > highs[around]).all() and (closes[i + 1:] <= highs[i]).all():
-            resistances.append(highs[i])
-    below = [float(s) for s in supports if s <= spot]
-    above = [float(r) for r in resistances if r >= spot]
+            above.append(float(highs[i]))
+    return below, above
+
+
+def support_and_resistance(
+    today: pd.DataFrame, spot: float, previous_high: float, previous_low: float
+) -> tuple[float | None, float | None]:
+    """The nearest turning point below and above the price. Yesterday's low and high count too.
+
+    A turning point is a five-minute low (high) with two higher lows (lower highs) on each side.
+    """
+    lows, highs = swings(today)
+    below = [s for s in [previous_low, *lows] if s <= spot]
+    above = [r for r in [previous_high, *highs] if r >= spot]
     return max(below, default=None), min(above, default=None)
 
 

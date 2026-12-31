@@ -150,8 +150,8 @@ Remaining loss budget: Rs {max_loss + pnl:,.0f}
    yourself, and do not change its levels.
 2. ENTER: buy the option_symbol of each open signal that you do not hold yet, with its symboltoken
    and quantity: exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET, price 0.
-   Skip it if the bid-ask spread is over 2% of the premium, or if the loss at its stop is more than
-   the remaining loss budget minus the possible loss of the position you hold.
+   Skip it if the bid-ask spread is over 2% of the premium. The pair in agents.entry_exit_pair is
+   shown only: never buy it.
 3. HOLD or NO_TRADE: do not buy.
 4. Call log_decision for every entry and skip, with the setup name in the summary.
 
@@ -162,6 +162,7 @@ Remaining loss budget: Rs {max_loss + pnl:,.0f}
 - Sells when the signal is over, at {square_off} IST, and when the day's loss reaches Rs {max_loss:,}.
 
 No NIFTY setup has made reliable money after costs in tests, and these trades are there to
-measure them. The skill index-option-playbook has the rules and the evidence. Never state a time or a
+measure them. The skill index-option-playbook has the rules and the evidence, and each entry
+of agents has its own nifty- skill that explains it. Never state a time or a
 price that you have not read from a tool.
 """

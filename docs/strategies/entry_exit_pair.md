@@ -1,6 +1,6 @@
 # Entry and exit pair at support and resistance: test plan and result
 
-**Status: plan, written before the run.**
+**Status: failed. The pair is shown with its result and never bought.** The plan was committed before the run.
 
 ## Question
 
@@ -39,7 +39,7 @@ One more candidate, from a published repository (abhayshakya1/NSE-derivatives-sk
 ## Pass mark
 
 As in `video_rules.md`: net result per trade above zero with a 95% bootstrap interval above zero, and positive in
-both halves (2021 to 2023, 2024 to 2026). With 26 setups tested so far and three more here, a pass must
+both halves (2021 to 2023, 2024 to 2026). With 23 setups tested so far and three more here, a pass must
 also hold at a 99% interval to be more than a candidate. No rule is changed after the run. SENSEX is
 not a condition here, because the request is for NIFTY.
 
@@ -47,3 +47,30 @@ Second check on other years: the same triggers and exits on the NIFTY index from
 index points before costs.
 
 Fills, charges and 0.5 points of slippage per side are those of the earlier tests.
+
+## Result
+
+NIFTY options, 25 August 2021 to 2 July 2026, Rs per trade for 1 lot after costs. The first three months only
+build the levels.
+
+| Version | Trades | Average | 95% range | 2021-23 | 2024-26 | Won | Worst | Before costs |
+|---|---|---|---|---|---|---|---|---|
+| pair_windows | 534 | -181 | -334 to -22 | -119 | -237 | 28% | -7,209 | -53 |
+| pair_all | 4,847 | -174 | -208 to -140 | -180 | -167 | 29% | -7,209 | -47 |
+| first_hour_trend | 292 | -127 | -638 to 411 | -76 | -181 | 40% | -6,105 | 3 |
+
+Index only, April 2015 to 21 May 2021, average move per trade before costs:
+
+| Version | Trades | Average | 95% range |
+|---|---|---|---|
+| pair_windows | 746 | -0.014% | -0.030% to 0.004% |
+| pair_all | 6,106 | -0.004% | -0.009% to 0.001% |
+| first_hour_trend | 402 | 0.116% | 0.028% to 0.204% |
+
+- Both pair versions lost money after costs, with ranges wholly below zero. They have no edge before costs.
+- first_hour_trend worked on the index before 2021 and not on options since. It fails.
+- 6 pair_windows trades had no option price at entry, and 7 failed the cost or loss check.
+- Because Pritam asked for the pair, the signals show `pair_windows` as `entry_exit_pair`, marked `tradable: false`.
+  The live code gave the same 371 pairs as the test code on every second day.
+
+Script: `strategy-ideas/entry_exit_pair.py` in the project files.

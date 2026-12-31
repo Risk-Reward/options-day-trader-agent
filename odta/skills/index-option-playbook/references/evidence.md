@@ -42,6 +42,20 @@ the SENSEX profit. Its worst trades lost Rs 7,868 and Rs 14,916, because the pri
 exit. On index prices from 2015 to 23 May 2021, before option costs, it made 0.03% per trade on NIFTY 50
 (735 trades, -0.01% to 0.08%), so it failed that check. NIFTY BANK made 0.10% (698 trades, 0.04% to 0.17%).
 
+## Entry and exit pair at support and resistance
+
+NIFTY, 25 August 2021 to 2 July 2026. Rules: `docs/strategies/entry_exit_pair.md`.
+
+| Setup | Trades | Rs per trade | 95% range | Won |
+|---|---|---|---|---|
+| Fake move at 5-day, 1, 2 and 3-month levels | 534 | -181 | -334 to -22 | 28% |
+| The same, with today's swing levels too | 4,847 | -174 | -208 to -140 | 29% |
+| First-hour trend at 10:30, from a published repository | 292 | -127 | -638 to 411 | 40% |
+
+The pairs lost Rs 53 and Rs 47 per trade before costs, so cheaper trading would not save them. On index prices
+from April 2015 to 21 May 2021 they made nothing either. The first-hour trend did move on, by
+0.12% per trade before costs in those years, but not from 2021 on.
+
 ## J Law pullback, index only
 
 Uptrend, then a pullback to the 20-day average. Move from 09:31, in % of the index, before any option

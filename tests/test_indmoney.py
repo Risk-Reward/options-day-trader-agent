@@ -238,6 +238,18 @@ def test_long_periods_are_read_in_parts(ind, at_1100):
                                        "2026-02-12 10:00"))
 
 
+def test_a_candle_at_the_end_of_a_part_is_read_once(ind, at_1100):
+    """Seen on the real service: a part that ends at 09:15 includes the 09:15 candle."""
+    first = at_1100.replace(hour=9, minute=15) - timedelta(days=9)
+    ind.candles["NSE_2885"] = [(first + timedelta(days=d), d, 9, 0, d, 1) for d in (0, 7, 9)]
+
+    async def read(broker):
+        await broker.connect()
+        return await broker._quotes.candles("NSE_2885", 5, first, first + timedelta(days=9))
+
+    assert [row[1] for row in use_broker(read)] == [0, 7]  # parts are 7 days, the end is left out
+
+
 # --- through the agent ----------------------------------------------------------------
 
 @pytest.fixture

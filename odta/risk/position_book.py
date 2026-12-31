@@ -13,7 +13,7 @@ from datetime import datetime
 from odta.constants import IST, MARKET_CLOSE, MARKET_OPEN, SATURDAY
 from odta.db.connection import get_db_connection
 from odta.risk.instruments import underlying_of
-from odta.tools.paper_tracker import record_paper_trade
+from odta.tools.paper_tracker import current_stop, record_paper_trade
 
 logger = logging.getLogger("odta")
 
@@ -187,6 +187,30 @@ class PositionBook:
         if side == "BUY":
             fill["next_step"] = "Call set_stop_loss now with your stop level for this option."
         return fill
+
+    async def exit_if_stopped(self, position: OpenPosition) -> dict | None:
+        """Sell a paper position whose last price is at or below its stop-loss."""
+        if not self.is_paper:
+            raise ValueError("Automatic stop exits are for paper mode only.")
+        if current_stop(position.option_symbol) is None:
+            return None
+        price = await self.last_price(position.option_symbol, position.symbol_token)
+        # Read the stop after the wait: the agent may have sold or moved it meanwhile.
+        # Nothing below waits, so the position cannot change before the sale is recorded.
+        stop = current_stop(position.option_symbol)
+        if stop is None or price > stop:
+            return None
+        # The fill is the price seen, which can be below the stop, as in a real market.
+        record_paper_trade(
+            symbol=underlying_of(position.option_symbol) or position.option_symbol,
+            option_symbol=position.option_symbol,
+            transaction_type="SELL",
+            quantity=position.quantity,
+            price=price,
+            action="EXIT",
+            exit_reason="stop_loss",
+        )
+        return {"option_symbol": position.option_symbol, "price": price, "stop_loss": stop}
 
     async def square_off_all(self) -> dict:
         """Close every open position, without the LLM. Returns what was left open."""

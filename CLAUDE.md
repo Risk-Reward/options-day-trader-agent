@@ -119,7 +119,7 @@ daily_session (SequentialAgent)
 - Critical: callbacks run BEFORE broker tools, not after
 
 **Data Flow:**
-- DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`, `paper_stops` (every stop-loss level the trader set with `set_stop_loss`; no order rests at it)
+- DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`, `paper_stops` (every stop-loss level the trader set with `set_stop_loss`; the stop watcher sells there)
 - `odta/market_data.py` builds `fno_stocks`, `fno_lots` (lot size per expiry month), `daily_ohlcv` (adjusted, rebuilt on each refresh), `index_ohlcv` and `ban_list` from NSE files. `main.py` refreshes them at startup
 - `nse_daily_raw` holds prices as published. `price_adjustments` holds the split, bonus and demerger factors
 - Agent reads `fno_stocks` via `sql_agent` tool for market analysis
@@ -147,6 +147,7 @@ daily_session (SequentialAgent)
 - `live_market.py` - Live NIFTY, BANKNIFTY, India VIX, sectors and breadth from NSE's MCP server (cash market only, no key). Values older than 5 minutes are withheld. NSE's second server (daily price history) is not used: its prices are unadjusted, and `odta/market_data.py` already loads the same files
 
 **odta/risk/**: Risk management
+- `stop_watcher.py` - Sells a paper position at its recorded stop, checked every 10 seconds next to the agent. Started by `main.py` in paper mode only, so not under `adk web`
 - `callbacks.py` - `before_tool_callback` function for trader_agent (blocks violations)
 
 **odta/monitor/**: Live chart of the paper trades (started by `main.py`, paper mode only)

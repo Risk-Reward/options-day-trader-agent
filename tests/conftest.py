@@ -28,6 +28,7 @@ def set_clock(monkeypatch):
         for module in (
             "odta.risk.callbacks",
             "odta.risk.position_book",
+            "odta.risk.stop_watcher",
             "odta.tools.paper_tracker",
             "odta.agents.loop_controller",
             "odta.agents.market_gate",

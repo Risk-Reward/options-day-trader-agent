@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -166,6 +168,12 @@ def test_option_chain_has_greeks(paytm):
     call = next(c for c in chain["contracts"] if c["tradingsymbol"] == symbol())
     assert (call["bid"], call["ask"], call["oi"]) == (39.5, 40.5, 1000)
     assert 0.4 < call["delta"] < 0.7
+
+
+def test_scipy_is_loaded_before_the_server_reads_its_input():
+    """On Windows, loading it later hangs."""
+    code = "import sys, odta.broker.indmoney.server; assert 'scipy.stats' in sys.modules"
+    assert subprocess.run([sys.executable, "-c", code]).returncode == 0
 
 
 def simulate(**changes):

@@ -1,6 +1,6 @@
 # Sneaky Pivot: test plan and result
 
-**Status: plan, written and committed before the run.**
+**Status: rejected as a trade, logged as a signal for forward testing.** The plan was committed before the run.
 
 ## Where the rules come from
 
@@ -43,3 +43,21 @@ not used, because the sources treat them as optional and define them differently
 
 Pass mark: the option result per trade is above zero with a 95% interval above zero, and positive in both
 halves. Two versions are tested, so a pass must also hold at 97.5% to be more than a candidate.
+
+## Result
+
+The option table is in `odta/skills/index-option-playbook/references/evidence.md`. No version passes.
+
+| Index, multiples of risk, before costs | Trades | Average | 95% range |
+|---|---|---|---|
+| Opening, NIFTY 50 | 558 | 0.14 | 0.02 to 0.26 |
+| Opening, NIFTY BANK | 545 | 0.07 | -0.05 to 0.19 |
+| Any time, NIFTY 50 | 943 | 0.03 | -0.06 to 0.12 |
+| Any time, NIFTY BANK | 996 | 0.05 | -0.04 to 0.14 |
+
+- The opening version has a small gain on the NIFTY 50 index: about 4 points per trade. As a bought option it
+  made Rs 91 before costs and lost Rs 38 after them.
+- On both markets the calls made money and the puts lost, but that split was seen after the run, so it is not
+  a rule.
+
+The script is `strategy-ideas/sneaky_pivot.py` in the project files.

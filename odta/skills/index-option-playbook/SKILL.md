@@ -1,6 +1,6 @@
 ---
 name: index-option-playbook
-description: Tested rules for buying NIFTY, BANKNIFTY and SENSEX options intraday. Load it before you plan or enter any index option trade, and before you reuse a setup from a video or book. It lists the setups that lost money, the cost a trade must beat, and the two setups to log for forward testing.
+description: Tested rules for buying NIFTY, BANKNIFTY and SENSEX options intraday. Load it before you plan or enter any index option trade, and before you reuse a setup from a video or book. It lists the setups that lost money, the cost a trade must beat, the setups to log for forward testing, and how to work out the missing parts of an idea such as Sneaky Pivot.
 ---
 
 # Index option playbook
@@ -25,6 +25,7 @@ Do not enter on any of these alone, whatever the source claims:
 - Straddle bought at 09:30, 11:20, or 13:30 on expiry day ("gamma blast")
 - Out-of-the-money option on an expiry-afternoon breakout ("hero zero"). It won 8% of the time
 - Following a 10-day index trend from 09:30 to 15:00. The index moved against the trend on average
+- Sneaky Pivot, a reversal at yesterday's high or low. Log it as in step 4
 - Buying an uptrend's pullback to the 20-day average (J Law's idea) and selling the same day. The index
   itself did not rise by 15:00, before any option cost
 
@@ -70,9 +71,31 @@ This goes against the general rule not to fight the trend. Log it anyway: that i
    signal per side.
 3. Exit when the premium closes at or below its range low, at 15:00, or when the loss reaches Rs 5,000.
 
+**sneaky_pivot_opening**: follow the signal steps in `references/sneaky-pivot.md`.
+
 If the prices for a step are missing or incomplete, log no signal.
 
-## 5. Before you trust a new idea
+## 5. When an idea is incomplete
+
+A screenshot or a short video often leaves parts out. Work them out in this order, and never send an order
+on the result:
+
+1. **List what is shown.** Write down only the levels, candles and direction that are visible.
+2. **Find the missing parts.** Every setup needs a timeframe, a trigger, a stop, a target and a time exit.
+   Look in `references/` first, then ask the news agent to search for the setup's name.
+3. **Derive what is still missing:**
+   - Timeframe: the one that shows the pattern in about 2 to 5 candles. Use 15 minutes if unclear.
+   - Trigger: a break of the candle that turned. Never the first touch of a level.
+   - Stop: just beyond the point that proves the idea wrong.
+   - Target: the next level the source draws. Skip the idea if that is nearer than the stop.
+   - Time exit: 15:00 at the latest.
+4. **Label each part** as shown, found or derived.
+5. **Run steps 2 and 3 of this playbook.** Then log the signal as in step 4, with the labels in reasoning.
+   Keep the rules fixed for the day.
+
+`references/sneaky-pivot.md` is a worked example.
+
+## 6. Before you trust a new idea
 
 Reject it unless the source gives exact entry and exit rules and results after costs, and the result
 holds in each half of the period. Check whether points mean index points or premium points. A win rate

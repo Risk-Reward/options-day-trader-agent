@@ -151,6 +151,21 @@ NSE offers this data for information and personal use, so do not commit or share
 python main.py
 ```
 
+### Get NIFTY signals
+
+`universe: "nifty"` in `config.yaml` limits the agent to NIFTY index options, in paper mode. Fixed
+rules calculate each signal from closed candles, with its entry, stop-loss, target and exit rule. The
+signals alone need only the INDmoney login, no Gemini key:
+
+```bash
+python -m odta.nifty_signals
+```
+
+It prints ENTER, HOLD or NO_TRADE, and writes `~/.odta/signals/latest.json` and one line per entry or
+exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has made reliable money
+after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which
+already writes the same files.
+
 ### Watch the paper trades on a live chart
 
 In paper mode, `python main.py` also serves a chart page. Open <http://127.0.0.1:8765> on the same

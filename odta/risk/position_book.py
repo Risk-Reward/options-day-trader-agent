@@ -12,8 +12,8 @@ from datetime import datetime
 
 from odta.constants import IST, MARKET_CLOSE, MARKET_OPEN, SATURDAY
 from odta.db.connection import get_db_connection
-from odta.risk.instruments import underlying_of
-from odta.tools.paper_tracker import current_stop, record_paper_trade
+from odta.risk.instruments import is_nifty_option, underlying_of
+from odta.tools.paper_tracker import current_stop, record_paper_trade, set_stop_loss
 
 logger = logging.getLogger("odta")
 
@@ -143,15 +143,22 @@ class PositionBook:
 
     @staticmethod
     def _is_agent_instrument(row: dict) -> bool:
-        """Intraday stock options are the only thing this agent trades."""
+        """Intraday stock options are the only thing this agent trades in live mode."""
         return (
             row.get("exchange") == "NFO"
             and row.get("producttype") == "INTRADAY"
             and underlying_of(row.get("tradingsymbol", "")) is not None
+            and not is_nifty_option(row["tradingsymbol"])
         )
 
-    async def paper_fill(self, args: dict) -> dict:
-        """Simulate an order at the last traded price and record it."""
+    async def paper_fill(
+        self, args: dict, stop_loss: float | None = None, max_loss: float | None = None
+    ) -> dict:
+        """Simulate an order at the last traded price and record it.
+
+        With stop_loss, a buy gets its stop in the same step, so that it never exists without
+        one. The stop is raised if the position could otherwise lose more than max_loss there.
+        """
         symbol = args["tradingsymbol"]
         side = args["transactiontype"].upper()
         quantity = int(args["quantity"])
@@ -166,6 +173,16 @@ class PositionBook:
                     "Paper orders do not rest: place it again if you still want it.",
                 }
 
+        if stop_loss is not None:
+            if max_loss is not None:
+                stop_loss = max(stop_loss, round(price - max_loss / quantity, 2))
+            if price <= stop_loss:
+                return {
+                    "status": "NOT_FILLED",
+                    "reason": f"The last price {price} is already at the stop-loss {stop_loss}.",
+                }
+
+        # Nothing below waits, so no other task sees a position without its stop.
         result = record_paper_trade(
             symbol=underlying_of(symbol) or symbol,
             option_symbol=symbol,
@@ -184,7 +201,10 @@ class PositionBook:
             "quantity": quantity,
             "fill_price": price,
         }
-        if side == "BUY":
+        if side == "BUY" and stop_loss is not None:
+            set_stop_loss(symbol, stop_loss)
+            fill["stop_loss"] = stop_loss
+        elif side == "BUY":
             fill["next_step"] = "Call set_stop_loss now with your stop level for this option."
         return fill
 
@@ -201,16 +221,28 @@ class PositionBook:
         if stop is None or price > stop:
             return None
         # The fill is the price seen, which can be below the stop, as in a real market.
-        record_paper_trade(
+        self._record_exit(position, price, "stop_loss")
+        return {"option_symbol": position.option_symbol, "price": price, "stop_loss": stop}
+
+    async def exit_on_signal(self, position: OpenPosition) -> bool:
+        """Sell a paper position whose signal is over. False if it was sold meanwhile."""
+        if not self.is_paper:
+            raise ValueError("Automatic exits are for paper mode only.")
+        price = await self.last_price(position.option_symbol, position.symbol_token)
+        return self._record_exit(position, price, "signal_exit")
+
+    @staticmethod
+    def _record_exit(position: OpenPosition, price: float, reason: str) -> bool:
+        result = record_paper_trade(
             symbol=underlying_of(position.option_symbol) or position.option_symbol,
             option_symbol=position.option_symbol,
             transaction_type="SELL",
             quantity=position.quantity,
             price=price,
             action="EXIT",
-            exit_reason="stop_loss",
+            exit_reason=reason,
         )
-        return {"option_symbol": position.option_symbol, "price": price, "stop_loss": stop}
+        return result["status"] == "success"
 
     async def square_off_all(self) -> dict:
         """Close every open position, without the LLM. Returns what was left open."""

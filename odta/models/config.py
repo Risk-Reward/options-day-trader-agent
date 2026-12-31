@@ -39,6 +39,14 @@ class NewsConfig(BaseModel):
     source: Literal["nse_filings", "google_search"] = "nse_filings"
 
 
+class NiftyConfig(BaseModel):
+    """Used with universe: nifty."""
+
+    # signals: the agent may buy only what a current signal of odta/nifty_signals.py names.
+    # none: the signals are shown, and the agent buys nothing.
+    entries: Literal["signals", "none"] = "signals"
+
+
 class MonitorConfig(BaseModel):
     """The live chart page. It runs in paper mode only."""
 
@@ -54,12 +62,23 @@ class AppConfig(BaseModel):
     guardrails: GuardrailsConfig = GuardrailsConfig()
     monitor: MonitorConfig = MonitorConfig()
     news: NewsConfig = NewsConfig()
+    # What the agent works on: F&O stocks, or only NIFTY index options (paper mode, INDmoney)
+    universe: Literal["stocks", "nifty"] = "stocks"
+    nifty: NiftyConfig = NiftyConfig()
     mode: str = "paper"
 
     @model_validator(mode="after")
     def only_angel_one_can_go_live(self):
         if self.broker.name != "angel_one" and self.mode != "paper":
             raise ValueError(f"{self.broker.name} supports paper mode only. Set mode to paper.")
+        return self
+
+    @model_validator(mode="after")
+    def nifty_is_for_paper_trading_only(self):
+        if self.universe == "nifty" and self.mode != "paper":
+            raise ValueError("universe nifty supports paper mode only: no NIFTY setup has passed.")
+        if self.universe == "nifty" and self.broker.name != "indmoney":
+            raise ValueError("universe nifty needs broker indmoney, which has the NIFTY options.")
         return self
 
 

@@ -11,9 +11,12 @@ option trade. Numbers are in `references/evidence.md`, and sources in `reference
 
 ## 1. Can this order be sent?
 
-- The risk manager accepts options on F&O stocks only. It rejects NIFTY, BANKNIFTY and SENSEX
-  options. Do not retry with another symbol or strike.
-- So treat the setups in step 4 as signals to log, not orders to place.
+- If you have the tool get_nifty_signal, you may buy NIFTY options on paper, and only the option that
+  a current ENTER signal names. It calculates the four setups of step 4, so do not work them out
+  yourself. Every other buy is rejected.
+- Without that tool, the risk manager rejects NIFTY, BANKNIFTY and SENSEX options. Do not retry with
+  another symbol or strike. Treat the setups in step 4 as signals to log, not orders to place.
+- In live mode, index options are always rejected.
 - The tests used index options. They say nothing certain about a stock option, but the cost check in
   step 3 applies to one as well.
 
@@ -54,7 +57,8 @@ A trade that needs a slow move on expiry afternoon is the worst one to buy.
 
 ## 4. Setups to log for forward testing
 
-Log each signal once with `log_decision`, action_type `analysis`, and the setup name in the summary.
+With get_nifty_signal, skip this section: the tool applies these rules and records each signal.
+Otherwise, log each signal once with `log_decision`, action_type `analysis`, and the setup name in the summary.
 Put the strike, the premium at the signal and the exit premium in data_points. Do this in paper mode
 only. In live mode, ignore this section.
 

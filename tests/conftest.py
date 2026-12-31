@@ -35,6 +35,7 @@ def set_clock(monkeypatch):
             "odta.agents.market_gate",
             "odta.agents.trader",
             "odta.prompts.trader",
+            "odta.nifty_signals",
         ):
             monkeypatch.setattr(f"{module}.datetime", clock)
         return clock

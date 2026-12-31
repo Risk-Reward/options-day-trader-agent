@@ -15,6 +15,10 @@ guardrails:
   square_off_time: "15:00"
   pre_market_start: "08:45"
 
+universe: "stocks"  # F&O stock options. "nifty" = NIFTY index options only, needs paper mode and indmoney
+nifty:
+  entries: "signals"  # paper trade the calculated signals. "none" = only show the signals
+
 news:
   source: "nse_filings"  # free. "google_search" needs billing on the Gemini API key
 

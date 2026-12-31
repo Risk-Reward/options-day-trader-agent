@@ -132,9 +132,10 @@ def test_file_repeating_an_older_session_is_ignored():
     assert parse_equities(content, date(2026, 12, 27)).empty
 
 
-def test_lots_are_kept_per_month_and_skip_indices():
+def test_lots_are_kept_per_month_for_nifty_and_stocks():
     lots = parse_lots(LOTS.encode())
     assert lots[["symbol", "expiry_month", "lot_size"]].values.tolist() == [
+        ["NIFTY", "FEB26", 65], ["NIFTY", "MAR26", 65],
         ["TCS", "FEB26", 175], ["TCS", "MAR26", 200], ["NEWNAME", "FEB26", 500],
     ]
 

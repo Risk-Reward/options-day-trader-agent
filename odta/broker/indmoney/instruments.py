@@ -95,16 +95,25 @@ class IndmoneyMaster(SecurityMaster):
     def _read_options(self, rows: list[dict], tickers: set[str]) -> None:
         today = datetime.now(IST).date()
         unknown = set()
+        underlyings = {"OPTSTK": tickers, "OPTIDX": {"NIFTY"}}
         for row in rows:
-            if row["INSTRUMENT_NAME"] != "OPTSTK":
+            kind = row["INSTRUMENT_NAME"]
+            if kind not in underlyings:
                 continue
-            split = _split(row["TRADING_SYMBOL"], tickers)
+            # Weekly NIFTY options of one month share a trading symbol, such as
+            # NIFTY-Jan2027-25100-CE. The expiry date tells them apart.
+            split = _split(row["TRADING_SYMBOL"], underlyings[kind])
+            if split is None and kind == "OPTIDX":
+                continue  # another index
             if split is None:
                 unknown.add(row["TRADING_SYMBOL"])
                 continue
             underlying, month = split
             expiry = _expiry(row["EXPIRY_DATE"])
             if expiry.strftime("%b").upper() != month:
+                if kind == "OPTIDX":  # must not stop the stock options from being read
+                    unknown.add(row["TRADING_SYMBOL"])
+                    continue
                 raise IndmoneyError(
                     f"Expiry {row['EXPIRY_DATE']!r} does not match {row['TRADING_SYMBOL']!r}."
                 )
@@ -129,7 +138,7 @@ class IndmoneyMaster(SecurityMaster):
             self._options.setdefault(underlying, []).append(option)
         if unknown:
             logger.warning(
-                "%d options left out, no share matches them, such as %s",
+                "%d options left out, no share or expiry matches them, such as %s",
                 len(unknown), sorted(unknown)[:3],
             )
 

@@ -116,6 +116,13 @@ daily_session (SequentialAgent)
 - Paper mode: `DRY_RUN_MODE=true` (real data, simulated execution)
 - Live mode: `DRY_RUN_MODE=false` + `mode: "live"` in config.yaml
 
+**What the agent trades** (`universe` in config.yaml):
+- `stocks`: F&O stock options, as in the tree above
+- `nifty`: NIFTY index options only. Paper mode and INDmoney only, which `AppConfig` enforces. There is no pre-market research, and the trader's model is called only while there is a new entry signal
+- `odta/nifty_signals.py` calculates the signals with fixed rules and no model, and writes `latest.json` and `YYYY-MM-DD.jsonl` in `~/.odta/signals`. It also runs alone: `python -m odta.nifty_signals`. The chart and the chat alerts read these files, so keep the field names
+- `odta/strategy/nifty_setups.py` holds the rules. They match the backtests in the playbook skill, so change one only with a new backtest
+- `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
+
 **Risk Guardrails (Hardcoded, Non-Overridable):**
 - Enforced in `odta/risk/callbacks.py` via `before_tool_callback` on trader_agent
 - Blocks new entries if: daily loss >= Rs 5,000 OR 2 positions are open. A sell that closes a position is never blocked by a limit
@@ -247,6 +254,9 @@ guardrails:
   max_lots_per_order: 1
   square_off_time: "15:00"
   pre_market_start: "08:45"
+universe: "nifty"  # or "stocks"
+nifty:
+  entries: "signals"  # or "none"
 news:
   source: "nse_filings"  # or "google_search"
 mode: "paper"  # or "live"

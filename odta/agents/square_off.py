@@ -15,6 +15,7 @@ class SquareOffAgent(BaseAgent):
     """Non-LLM agent. Runs AFTER the trading loop, BEFORE the EOD agent."""
 
     book: Any
+    nifty_signals: Any = None  # kept here for main.py, like the book
 
     async def _run_async_impl(self, ctx: InvocationContext) -> AsyncGenerator[Event, None]:
         result = await self.book.square_off_all()

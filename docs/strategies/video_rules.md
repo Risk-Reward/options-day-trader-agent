@@ -34,3 +34,13 @@ Same as in `long_option_ideas.md`:
 
 Six rules are tested on two indices, so a pass must also hold at a 99% interval to be more than a
 candidate for paper trading. No rule is changed after the run.
+
+## Follow-up plan, written after the first run and before the follow-up
+
+The first run failed all six rules. indicator_stack came closest: it made money in both halves on both
+indices, with 95% intervals that include zero. One further test, on years this test did not use:
+
+- NIFTY index from January 2015 to 23 May 2021, same signals and exits, no options. Measure the index
+  move in the trade's direction, in % of the index, from one minute after the signal to one minute after
+  the exit. The signal holds only if the average is above zero with a 95% interval that excludes zero.
+- Bank Nifty over the same years is reported as a second look, not as a pass condition.

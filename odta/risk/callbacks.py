@@ -100,9 +100,8 @@ class RiskManager:
                 if self._nifty_only and buying and signal is None:
                     raise BrokerError("The signal is no longer valid.")
                 stop = signal["stop_premium"] if signal else None
-                result = await self._book.paper_fill(
-                    args, stop, self._guardrails.max_daily_loss if signal else None
-                )
+                max_loss = signal["loss_at_stop"] if signal else None
+                result = await self._book.paper_fill(args, stop, max_loss)
                 if signal and result["status"] == "PAPER_FILLED":
                     self._used_signals.add(signal["id"])
         except BrokerError as e:

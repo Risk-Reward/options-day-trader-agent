@@ -80,7 +80,9 @@ def build_root_agent():
     book = PositionBook(broker_tools, config.mode)
     signals = None
     if config.universe == "nifty":
-        signals = NiftySignals(book.call, config.guardrails.max_daily_loss, book)
+        signals = NiftySignals(
+            book.call, config.guardrails.max_daily_loss, book, config.guardrails.max_open_positions
+        )
     risk_manager = RiskManager(
         book,
         config.guardrails,

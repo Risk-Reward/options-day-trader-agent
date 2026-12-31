@@ -6,7 +6,9 @@ from datetime import datetime, timedelta
 
 import numpy as np
 import pytest
+from google.adk.skills import load_skill_from_dir
 
+from odta.agents.trader import NIFTY_SKILLS
 from odta.constants import StateKeys
 from odta.models.config import AppConfig, GuardrailsConfig
 from odta.nifty_signals import NiftySignals
@@ -14,6 +16,7 @@ from odta.risk.callbacks import RiskManager
 from odta.risk.instruments import lot_size_of, underlying_of
 from odta.risk.position_book import BrokerError, PositionBook
 from odta.strategy import nifty_setups as rules
+from odta.strategy import nifty_team as team
 from tests.indmoney_fake import EXPIRY
 from tests.test_indmoney import home, ind, ind_agent  # noqa: F401  (fixtures)
 from tests.test_risk_callbacks import Trader, assert_rejected, run
@@ -242,12 +245,116 @@ def test_window_levels_match_the_chart():
     assert short["high_1m"] is None and short["low_5d"] is None
 
 
+# --- the agents ---------------------------------------------------------------------------
+
+def test_levels_name_their_windows_and_skip_passed_ones():
+    windows = {"low_5d": 25027.25, "low_1m": 25027.25, "low_2m": 23207.05, "low_3m": None,
+               "high_5d": 25526.0, "high_1m": 26142.05, "high_2m": 26150.55, "high_3m": None}
+    found = team.levels(windows, 25100)
+    assert (found["support"], found["resistance"]) == (25027.25, 25526.0)
+    assert "5-day, 1-month low" in found["summary"]
+    assert team.levels(windows, 25000)["support"] == 23207.05
+    assert team.levels(windows, 26200)["resistance"] is None
+
+
+def test_market_state():
+    today = rules.minute_bars(minutes(TODAY, [24000, 24120]))
+    states = [team.market_state(rules.minute_bars(history(step=s)), today) for s in (60, 0, -60)]
+    assert [s["state"] for s in states] == ["trend up", "range", "trend down"]
+    assert states[0]["today_percent"] == 0.5
+
+
+def dip_below(level, depth) -> list:
+    """An hour in a 20-point range, then five minutes below the level and five back above it."""
+    calm = level + 20 + 10 * np.sin(np.arange(60) * 2 * np.pi / 5)
+    return [*calm, *[level + 5] * 4, level + 5, *[level - depth] * 5, *[level + 10] * 5]
+
+
+def test_fake_move_and_its_pair():
+    windows = {"low_5d": 23900.0, "high_5d": 24300.0}
+    bars = rules.minute_bars(history() + minutes(TODAY, dip_below(23900, 8)))
+    move, = team.fake_moves(bars, TODAY.date(), windows)
+    assert (move.side, move.level, move.extreme) == ("CE", 23900, 23892)
+    trigger, _ = team.pair(move, bars, TODAY.date(), windows, 24500, 23800)
+    assert (trigger.index_stop, trigger.strike) == (23891, 23900)
+    assert 23910 < trigger.index_target <= 24300
+    # A real break and a touch are no fake moves
+    for depth in (120, 0.5):
+        bars = rules.minute_bars(history() + minutes(TODAY, dip_below(23900, depth)))
+        assert team.fake_moves(bars, TODAY.date(), windows) == []
+
+
+def test_pair_premiums_and_cost_check():
+    trigger = rules.Trigger(team.PAIR, "CE", 600, 25050, 25014, 25167.6)
+    found = team.pair_in_premium(trigger, 25035, 168, 65, 0.5, 1)  # the example in the skill
+    assert (found["stop_premium"], found["target_premium"]) == (157.5, 234.3)
+    assert found["planned_loss"] == pytest.approx(820, abs=5) and found["covers_cost"]
+    near = rules.Trigger(team.PAIR, "CE", 600, 25050, 25030, 25041)
+    assert not team.pair_in_premium(near, 25035, 168, 65, None, 1)["covers_cost"]
+
+
+def test_risk_vetoes():
+    assert team.risk(5000, 0, 0, 0, 2)["loss_budget"] == 5000
+    assert team.risk(5000, 900, 1500, 1, 2)["loss_budget"] == 3500  # profit adds nothing
+    assert "limit of" in team.risk(5000, -5000, 0, 0, 2)["summary"]
+    assert "positions are open" in team.risk(5000, 0, 0, 2, 2)["summary"]
+    assert not team.risk(5000, -3100, 0, 0, 2)["allowed"]
+    assert team.contract_problem({"expiry": "2026-02-10"}, 100, TODAY.date())
+    assert team.contract_problem({"expiry": "2026-02-12"}, 900, TODAY.date())
+    assert team.contract_problem({"expiry": "2026-02-12"}, 100, TODAY.date()) is None
+
+
+def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock):
+    prices = [*dip_below(23900, 8)]
+    broker = Broker(prices)
+    clock = set_clock(10, 30)
+    signals = NiftySignals(broker.call)
+
+    async def check():
+        signals._start_day(clock.current.replace(tzinfo=None))
+        await signals._load_history(clock.current.replace(tzinfo=None))
+        signals._windows = {"low_5d": 23900.0, "high_5d": 24300.0}
+        return await signals.check()
+
+    state = asyncio.run(check())
+    shown = state["agents"]["entry_exit_pair"]
+    assert shown["state"] == "OPEN"
+    assert {"index_stop", "index_target", "exit_rule"} <= shown["pair"].keys()
+    assert not shown["pair"]["tradable"] and shown["pair"]["evidence"]["high"] < 0
+    assert all(s["setup"] != team.PAIR for s in signals.entries() + state["open_signals"])
+    assert set(state["agents"]) == {"levels", "market_state", "fake_move", "entry_exit_pair", "risk"}
+
+    clock.current += timedelta(minutes=5)
+    broker.today = minutes(TODAY, prices + [23880] * 5)
+    asyncio.run(signals.check())
+    pair = [e for e in events(folder) if e["setup"] == team.PAIR]
+    assert [(e["event"], e.get("exit_reason")) for e in pair] == [
+        ("ENTER", None), ("EXIT", "index stop")]
+
+
+def test_after_a_loss_the_next_stop_is_nearer(folder, set_clock):
+    set_clock(9, 46)
+    signals = NiftySignals(Broker(dip_and_recovery()[:31]).call)
+    signals._start_day(TODAY)
+    signals._signals = [{
+        "id": "x", "setup": rules.FADE, "option_symbol": "X", "entry_premium": 100.0,
+        "stop_premium": 23.0, "quantity": 65, "exit_premium": 80.0, "exit_reason": "15:00"}]
+    state = asyncio.run(signals.check())
+    signal = next(s for s in state["open_signals"] if s["setup"] == rules.PIVOT)
+    assert signal["loss_at_stop"] == 3700  # Rs 5,000 less the Rs 1,300 lost
+
+
+def test_every_agent_has_a_skill():
+    for path in NIFTY_SKILLS:
+        assert load_skill_from_dir(path).frontmatter.name == path.name
+
+
 # --- orders -----------------------------------------------------------------------------
 
 class FixedSignals:
     def __init__(self, *symbols, stop=60.0):
         self.found = [
-            {"id": s, "option_symbol": s, "stop_premium": stop} for s in symbols
+            {"id": s, "option_symbol": s, "stop_premium": stop, "loss_at_stop": 5000} for s in symbols
         ]
 
     def entries(self):

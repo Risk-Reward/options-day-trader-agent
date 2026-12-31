@@ -161,6 +161,10 @@ signals alone need only the INDmoney login, no Gemini key:
 python -m odta.nifty_signals
 ```
 
+Five specialist agents, all in code, answer one question each: levels, market state, fake move, entry and
+exit pair, and risk. A coordinator turns the answers into one decision. The entry and exit pair at the
+5-day and monthly levels is shown only, because it lost money in its test.
+
 It prints ENTER, HOLD or NO_TRADE, and writes `~/.odta/signals/latest.json` and one line per entry or
 exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has made reliable money
 after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which

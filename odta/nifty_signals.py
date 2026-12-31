@@ -20,9 +20,10 @@ import pandas as pd
 from dotenv import load_dotenv
 
 from odta.broker.paytm.session import PaytmError, home
-from odta.constants import DEFAULT_MAX_DAILY_LOSS, IST, SATURDAY
+from odta.constants import DEFAULT_MAX_DAILY_LOSS, DEFAULT_MAX_OPEN_POSITIONS, IST, SATURDAY
 from odta.risk.position_book import BrokerError
 from odta.strategy import nifty_setups as rules
+from odta.strategy import nifty_team as team
 
 logger = logging.getLogger("odta")
 
@@ -40,20 +41,28 @@ EXIT_RULES = {
     rules.BREAKOUT: "Exit when the premium closes at or below its 09:45 to 10:15 low, or at 15:00",
     rules.STACK: "Exit when a 5-minute candle closes on the other side of supertrend, or at 15:00",
     rules.PIVOT: "Exit when the index reaches the stop or the target, or at 15:00",
+    team.PAIR: "Exit when the index reaches the stop or the target, or at 15:00",
 }
 
 
 class NiftySignals:
-    """call(tool, **args) reaches the broker's tools, as PositionBook.call does.
+    """The coordinator of the agents in odta/strategy/nifty_team.py.
+
+    call(tool, **args) reaches the broker's tools, as PositionBook.call does.
 
     With book, paper positions are sold when their signal is over, without waiting for the
     trader's next turn or for a model.
     """
 
-    def __init__(self, call, max_loss: float = DEFAULT_MAX_DAILY_LOSS, book=None):
+    def __init__(
+        self, call, max_loss: float = DEFAULT_MAX_DAILY_LOSS, book=None,
+        max_open: int = DEFAULT_MAX_OPEN_POSITIONS,
+    ):
         self._call = call
         self._max_loss = max_loss
         self._book = book
+        self._max_open = max_open
+        self._agents: dict = {}  # what each agent said at the last check
         self._lock = asyncio.Lock()
         self._day = None
         self._history: pd.DataFrame | None = None
@@ -67,10 +76,10 @@ class NiftySignals:
     def entries(self) -> list[dict]:
         """The signals that allow a buy now."""
         now = datetime.now(IST).replace(tzinfo=None)
-        return [
-            s for s in self._signals
-            if "exit_reason" not in s and now <= datetime.fromisoformat(s["valid_until"])
-        ]
+        return [s for s in self._open() if now <= datetime.fromisoformat(s["valid_until"])]
+
+    def _open(self) -> list[dict]:
+        return [s for s in self._signals if "exit_reason" not in s and s.get("tradable", True)]
 
     async def get_nifty_signal(self) -> dict:
         """Get the current NIFTY signal, calculated by fixed rules: ENTER, HOLD or NO_TRADE.
@@ -100,7 +109,7 @@ class NiftySignals:
             return await self._check_market(now, minute)
 
     def _start_day(self, now: datetime) -> None:
-        self._day, self._history, self._signals = now.date(), None, []
+        self._day, self._history, self._signals, self._agents = now.date(), None, [], {}
         path = _folder() / f"{now.date()}.jsonl"
         if not path.exists():
             return
@@ -184,10 +193,16 @@ class NiftySignals:
         chain = (await self._call("get_option_chain", underlying="NIFTY", expiry="", strikes=10))[
             "data"
         ]
+        self._agents = {
+            "levels": team.levels(self._windows, levels["spot"]),
+            "market_state": team.market_state(self._history, today),
+        }
         triggers, setups = await self._evaluate(minute, today, levels, chain)
         for trigger in triggers:
             setups[trigger.setup] += await self._open_signal(now, minute, trigger, chain, levels)
-        still_open = [s for s in self._signals if "exit_reason" not in s]
+        await self._watch_pair(now, minute, today, chain, levels)
+        self._agents["risk"] = self._risk()
+        still_open = self._open()
         fresh = self.entries()
         if fresh:
             action, reason = "ENTER", "; ".join(f"{s['setup']}: buy {s['option_symbol']}" for s in fresh)
@@ -265,11 +280,25 @@ class NiftySignals:
         else:
             contract = await self._contract(chain["expiry"], trigger.strike, trigger.side)
         entry = await self._price(contract["tradingsymbol"], contract["symboltoken"])
+        risk, problem = self._risk(), team.contract_problem(contract, entry, self._day)
+        if problem or not risk["allowed"]:
+            return f" (risk agent: {problem or risk['summary']})"
         quantity = contract["lot_size"]
-        # The tests also sold at this loss. Without it, 1 lot could lose the whole premium.
-        stop = max(entry - self._max_loss / quantity, trigger.premium_stop or 0, rules.TICK)
+        # The tests also sold at the daily limit. The stop is nearer if part of that is used.
+        stop = max(entry - risk["loss_budget"] / quantity, trigger.premium_stop or 0, rules.TICK)
         if stop >= entry:
             return " (the premium is already at its stop)"
+        self._announce(now, trigger, contract, chain, levels, signal_id, entry, {
+            "stop_premium": round(stop, 2),
+            "loss_at_stop": round((entry - stop) * quantity),
+            "tradable": True,
+            "evidence": rules.EVIDENCE[trigger.setup],
+        })
+        return ""
+
+    def _announce(
+        self, now, trigger, contract, chain, levels, signal_id, entry, details
+    ) -> None:
         signal = {
             "id": signal_id,
             "event": "ENTER",
@@ -280,21 +309,102 @@ class NiftySignals:
             "trigger_time": rules.clock(trigger.minute),
             "option_symbol": contract["tradingsymbol"],
             "symboltoken": contract["symboltoken"],
-            "quantity": quantity,
+            "quantity": contract["lot_size"],
             "entry_premium": entry,
-            "stop_premium": round(stop, 2),
-            "loss_at_stop": round((entry - stop) * quantity),
             "expiry": chain["expiry"],
             "index_stop": trigger.index_stop,
             "index_target": trigger.index_target,
             "exit_rule": EXIT_RULES[trigger.setup],
             **levels,
             "paper_only": True,
-            "evidence": rules.EVIDENCE[trigger.setup],
+            **details,
         }
         self._signals.append(signal)
         self._record(signal)
+
+    async def _watch_pair(self, now, minute, today, chain, levels) -> None:
+        """The entry and exit pair. It lost money in tests, so it is shown and never bought."""
+        moves = team.fake_moves(pd.concat([self._history, today]), self._day, self._windows)
+        last = moves[-1] if moves else None
+        below, above = self._agents["levels"]["support"], self._agents["levels"]["resistance"]
+        self._agents["fake_move"] = {
+            "side": last.side if last else None,
+            "level": last.level if last else None,
+            "extreme": last.extreme if last else None,
+            "time": rules.clock(last.minute) if last else None,
+            "summary": (
+                f"{rules.clock(last.minute)}: price passed {last.level:,.2f} and came back"
+                if last else "No dip or spike past a 5-day or monthly level today"
+            ),
+        }
+        state, reason = "WAITING", "Needs a small dip or spike past a level, and a close back"
+        running = self._running_pair()
+        if not running and last and minute - last.minute <= FRESH_MINUTES:
+            signal_id = f"{self._day}-{team.PAIR}-{rules.clock(last.minute)}"
+            if all(s["id"] != signal_id for s in self._signals):
+                reason = await self._open_pair(now, last, today, chain, levels, signal_id)
+                state, running = "CANCELLED", self._running_pair()
+        if running:
+            state = "OPEN"
+            reason = (
+                f"{running['option_symbol']} from {running['entry_premium']:,.2f}, index stop "
+                f"{running['index_stop']:,.2f}, target {running['index_target']:,.2f}, out by 15:00"
+            )
+        elif minute > rules.LAST_ENTRY:
+            state, reason = "CANCELLED", "No new pair after 14:45"
+        self._agents["entry_exit_pair"] = {
+            "state": state, "pair": running, "watch": {"support": below, "resistance": above},
+            "tradable": False, "evidence": team.PAIR_EVIDENCE, "summary": reason,
+        }
+
+    def _running_pair(self) -> dict | None:
+        return next(
+            (s for s in self._signals if s["setup"] == team.PAIR and "exit_reason" not in s), None
+        )
+
+    async def _open_pair(self, now, move, today, chain, levels, signal_id) -> str:
+        """Returns why there is no pair, or an empty text if there is one now."""
+        trigger, reason = team.pair(
+            move, today, self._day, self._windows, levels["previous_high"], levels["previous_low"]
+        )
+        if trigger is None:
+            return f"No pair: {reason}"
+        contract = await self._contract(chain["expiry"], trigger.strike, trigger.side)
+        entry = await self._price(contract["tradingsymbol"], contract["symboltoken"])
+        row = next(
+            (c for c in chain["contracts"] if c["tradingsymbol"] == contract["tradingsymbol"]), {}
+        )
+        bid, ask = row.get("bid"), row.get("ask")
+        premium = team.pair_in_premium(
+            trigger, levels["spot"], entry, contract["lot_size"], row.get("delta"),
+            ask - bid if bid and ask else 1.0,
+        )
+        if not premium.pop("covers_cost"):
+            return "No pair: the expected gain is less than twice the cost"
+        planned = premium.pop("planned_loss")
+        if planned > self._risk()["loss_budget"]:
+            return f"No pair: the planned loss of Rs {planned:,} is more than the loss budget"
+        self._announce(now, trigger, contract, chain, levels, signal_id, entry, premium | {
+            "loss_at_stop": planned,
+            "premiums_estimated": True,
+            "tradable": False,
+            "evidence": team.PAIR_EVIDENCE,
+        })
         return ""
+
+    def _risk(self) -> dict:
+        """Counts every tradable signal as if 1 lot was bought, also without the agent."""
+        pnl = at_risk = 0.0
+        for s in self._signals:
+            if not s.get("tradable", True):
+                continue
+            over = "exit_reason" in s
+            price = s.get("exit_premium") if over else s.get("last_premium", s["entry_premium"])
+            price = s["stop_premium"] if price is None else price
+            pnl += (price - s["entry_premium"]) * s["quantity"]
+            if not over:
+                at_risk += max(price - s["stop_premium"], 0) * s["quantity"]
+        return team.risk(self._max_loss, pnl, at_risk, len(self._open()), self._max_open)
 
     async def _close_signals(self, now, minute, today, levels) -> None:
         for signal in self._signals:
@@ -305,6 +415,8 @@ class NiftySignals:
             except (BrokerError, PaytmError) as e:
                 logger.warning("No price for %s: %s", signal["option_symbol"], e)
                 price = None
+            if price is not None:
+                signal["last_premium"] = price
             reason = self._exit_reason(signal, minute, today, price)
             if reason:
                 signal |= levels | {
@@ -319,8 +431,11 @@ class NiftySignals:
 
     async def _sell_finished(self) -> None:
         """Repeated at every check, so that a sale that found no price is tried again."""
-        running = {s["option_symbol"] for s in self._signals if "exit_reason" not in s}
-        over = {s["option_symbol"] for s in self._signals if "exit_reason" in s} - running
+        running = {s["option_symbol"] for s in self._open()}
+        over = {
+            s["option_symbol"] for s in self._signals
+            if "exit_reason" in s and s.get("tradable", True)
+        } - running
         for position in await self._book.open_positions():
             if position.option_symbol.upper() in over:
                 await self._book.exit_on_signal(position)
@@ -328,7 +443,11 @@ class NiftySignals:
     def _exit_reason(self, signal, minute, today, price) -> str | None:
         if minute >= rules.EXIT:
             return "15:00"
-        if price is not None and price <= signal["stop_premium"]:
+        # A pair's premiums are estimates. As in its test, it ends at the index levels.
+        if (
+            signal["setup"] != team.PAIR
+            and price is not None and price <= signal["stop_premium"]
+        ):
             return "stop-loss"
         if today is None:
             return None
@@ -360,6 +479,8 @@ class NiftySignals:
             f.write(json.dumps(signal) + "\n")
         level = signal.get("exit_premium") if signal["event"] == "EXIT" else signal["entry_premium"]
         text = f"{signal['event']} {signal['option_symbol']} at {level}, {signal['setup']}"
+        if not signal.get("tradable", True):
+            text += " (shown only: this rule lost money in tests)"
         logger.info("PAPER SIGNAL. %s", text)
         print(f"\n*** PAPER SIGNAL *** {text}\n")
 
@@ -378,7 +499,8 @@ class NiftySignals:
             **self._windows,
             **(levels or {}),
             "setups": setups or {},
-            "open_signals": [s for s in self._signals if "exit_reason" not in s],
+            "agents": self._agents,
+            "open_signals": self._open(),
             "paper_only": True,
             "note": "No NIFTY setup has made reliable money after costs in tests.",
         }

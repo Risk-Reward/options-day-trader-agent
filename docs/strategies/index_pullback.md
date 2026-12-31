@@ -49,3 +49,16 @@ It passes if the average net result is above zero with a 95% interval above zero
 two versions are tested), it is positive in both 2021 to 2023 and 2024 to 2026, and it beats the same
 trade on uptrend days without a pullback. The index gain was already seen on these years, so a pass
 would still need forward testing.
+
+### Change of plan, forced by the data
+
+The first run could price only 2 of 109 signals. The NIFTY BANK files hold near-complete prices only for
+about the last 6 to 10 trading days before each monthly expiry, and scattered prices before that. So the
+planned test cannot be done with this data. Two smaller tests replace it, fixed before running them:
+
+- **NIFTY BANK:** the first monthly expiry on or after the exit day, for the signals that have a price.
+- **NIFTY 50:** the same rule on weekly expiries, lot 65, strikes in steps of 50, 300 points in the money
+  for the second version, and 0.5 points of slippage per side.
+
+The pass mark stays the same. These options are much closer to expiry than planned, so they lose time
+value faster. A fail here does not rule out a longer-dated option.

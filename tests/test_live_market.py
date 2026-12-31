@@ -53,7 +53,8 @@ def at(monkeypatch):
 @pytest.fixture
 def nse(monkeypatch):
     """A real MCP server over HTTP. Tests change its answers."""
-    answers = {"indices": copy.deepcopy(INDICES), "wrap": copy.deepcopy(WRAP), "fail": False}
+    answers = {"indices": copy.deepcopy(INDICES), "wrap": copy.deepcopy(WRAP), "fail": False,
+               "wrap_delay": 0, "wrap_fail": False}
     server = FastMCP("fake-nse")
 
     @server.tool()
@@ -63,7 +64,10 @@ def nse(monkeypatch):
         return json.dumps(answers["indices"])
 
     @server.tool()
-    def cm_get_market_wrap() -> str:
+    async def cm_get_market_wrap() -> str:
+        await asyncio.sleep(answers["wrap_delay"])
+        if answers["wrap_fail"]:
+            raise RuntimeError("wrap down")
         return json.dumps(answers["wrap"])
 
     with socket.socket() as s:
@@ -138,6 +142,17 @@ def test_server_problems_return_an_error(nse, at, problem):
     else:
         nse["indices"] = {"unexpected": True}
     assert get()["status"] == "error"
+
+
+@pytest.mark.parametrize("problem", ["slow", "error"])
+def test_index_values_survive_a_wrap_problem(nse, at, monkeypatch, problem):
+    at(15, 42)
+    monkeypatch.setattr(live_market, "TIMEOUT_SECONDS", 2)
+    nse.update({"wrap_delay": 4} if problem == "slow" else {"wrap_fail": True})
+    result = get()
+    assert result["status"] == "success"
+    assert result["indices"]["NIFTY"]["last"] == 25078.65
+    assert not {"india_vix", "sectors", "breadth"} & result.keys()
 
 
 def test_unreachable_server_returns_an_error(monkeypatch):

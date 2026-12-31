@@ -17,9 +17,13 @@ from odta.constants import IST
 logger = logging.getLogger("odta")
 
 NSE_LIVE_URL = "https://mcp.nseindia.in/cmmkt/mcp"
-TIMEOUT_SECONDS = 15
+# NSE took 7 to 36 seconds to answer when measured during market hours.
+TIMEOUT_SECONDS = 30
 # NSE updates the feed every minute. Older values are withheld, not passed on as live.
 MAX_AGE = timedelta(minutes=5)
+
+INDICES_TOOL = "cm_get_live_indices"
+WRAP_TOOL = "cm_get_market_wrap"
 
 INDICES = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
 INDEX_FIELDS = ("last", "previousClose", "percChange", "open", "high", "low")
@@ -34,14 +38,31 @@ async def _call(session: ClientSession, tool: str, args: dict) -> dict:
 
 
 async def _fetch() -> tuple[dict, dict]:
-    async with asyncio.timeout(TIMEOUT_SECONDS):
-        async with streamable_http_client(NSE_LIVE_URL) as (read, write, _):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                indices = await _call(
-                    session, "cm_get_live_indices", {"group": "derivatives", "nameFilter": ""}
-                )
-                return indices, await _call(session, "cm_get_market_wrap", {})
+    """Return the index values and the market wrap. The wrap is empty if only it failed."""
+    got: dict[str, dict] = {}
+
+    async def get(session: ClientSession, tool: str, args: dict) -> None:
+        got[tool] = await _call(session, tool, args)
+
+    error: BaseException | None = None
+    try:
+        async with asyncio.timeout(TIMEOUT_SECONDS):
+            async with streamable_http_client(NSE_LIVE_URL) as (read, write, _):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    results = await asyncio.gather(
+                        get(session, INDICES_TOOL, {"group": "derivatives", "nameFilter": ""}),
+                        get(session, WRAP_TOOL, {}),
+                        return_exceptions=True,
+                    )
+                    error = next((r for r in results if r is not None), None)
+    except Exception as e:
+        error = e
+    if INDICES_TOOL not in got:
+        raise error or ValueError("NSE sent no index values")
+    if error:
+        logger.warning("NSE sent only part of the live market data: %r", error)
+    return got[INDICES_TOOL], got.get(WRAP_TOOL, {})
 
 
 def _nse_time(value: str) -> datetime:
@@ -53,7 +74,7 @@ def _is_live(as_of: datetime) -> bool:
 
 
 def _summary(indices: dict, wrap: dict) -> dict:
-    as_of = min(_nse_time(indices["nseTimestamp"]), _nse_time(wrap["nseTimestamp"]))
+    as_of = min(_nse_time(part["nseTimestamp"]) for part in (indices, wrap) if part)
     if not _is_live(as_of):
         return {
             "status": "error",

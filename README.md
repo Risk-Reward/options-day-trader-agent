@@ -134,9 +134,10 @@ In paper mode, `python main.py` also serves a chart page. Open <http://127.0.0.1
 computer. It shows, for each trade, the option's candles with the entry, every stop-loss level,
 the target, the exit and the P&L before charges.
 
-- **Stop-loss:** the agent records its stop with `set_stop_loss`. The level is not an order: the
-  agent sells when it sees the price there, and it looks about once a minute. The page says so when
-  a position has no stop, or is still open at its stop.
+- **Stop-loss:** the agent records its stop with `set_stop_loss`. The system checks
+  the price about every 10 seconds and sells the paper position at or below that level. The fill is
+  the price it saw, which can be below the stop. This is for paper mode only: live mode has no
+  automatic stop. The page says so when a position has no stop.
 - **Likely fake moves:** a small dip below the last support that recovers, or the mirror case above
   resistance, in NIFTY 50, NIFTY BANK, the watchlist and the traded stocks. Each one is
   highlighted on the page and in the agent's window for 15 minutes. **Turn on pop-ups** also shows

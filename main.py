@@ -14,6 +14,7 @@ from odta.monitor.trade_chart import TradeMonitor
 from odta.db.schema import initialize_database
 from odta.market_data import MarketDataError, refresh as refresh_market_data
 from odta.risk.instruments import largest_lot_size
+from odta.risk.stop_watcher import StopWatcher
 from odta.utils.logger import setup_logger
 from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
 
@@ -95,6 +96,11 @@ async def main():
         )
         return current.state.get(StateKeys.WATCHLIST)
 
+    stop_watcher = None
+    if config.mode == "paper":
+        stop_watcher = StopWatcher(root_agent.find_agent("square_off").book)
+        stop_watcher.start()
+
     monitor = None
     if config.monitor.enabled and config.mode == "paper":
         monitor = TradeMonitor(root_agent.find_agent("square_off").book, config, read_watchlist)
@@ -150,6 +156,8 @@ async def main():
         logger.info(f"Square-off after failure: {result}")
         raise
     finally:
+        if stop_watcher:
+            await stop_watcher.stop()
         if monitor:
             await monitor.stop()
 

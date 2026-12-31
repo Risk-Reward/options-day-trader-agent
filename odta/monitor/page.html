@@ -230,10 +230,11 @@ function tradeCard(t, width) {
   const marks = [{ m: t.entry_minute, v: t.entry, shape: "entry", label: "Entry" }];
   if (!open) marks.push({ m: t.exit_minute, v: t.exit, shape: "exit", label: "Exit" });
 
-  const status = !open ? "Closed" : t.stop_hit ? "Stop level reached, still open" : stop ? "Open" : "Open, no stop set";
+  const exitName = t.exit_reason === "stop_loss" ? "Exit at stop" : "Exit";
+  const status = !open ? (t.exit_reason === "stop_loss" ? "Closed at stop" : "Closed") : t.stop_hit ? "Stop level reached, still open" : stop ? "Open" : "Open, no stop set";
   const rows = [[clock(t.entry_minute), "Entry", price(t.entry)],
     ...t.stops.map((s, i) => [clock(s.minute), i ? "Stop changed" : "Stop set", price(s.stop) + (s.target != null ? `, target ${price(s.target)}` : "")])];
-  if (!open) rows.push([clock(t.exit_minute), "Exit", price(t.exit)]);
+  if (!open) rows.push([clock(t.exit_minute), exitName, price(t.exit)]);
   return el("section", { className: "card" },
     el("div", { className: "row" }, el("h2", {}, t.option),
       el("span", {}, el("span", { className: open && (t.stop_hit || !stop) ? "bad" : "muted" }, status), `  ${rupees(t.pnl)}`)),

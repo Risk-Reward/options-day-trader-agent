@@ -36,7 +36,7 @@ def get_paper_positions() -> dict:
 
     closed_today = conn.execute(
         """
-        SELECT symbol, option_symbol, entry_price, exit_price, quantity, pnl
+        SELECT symbol, option_symbol, entry_price, exit_price, quantity, pnl, exit_reason
         FROM paper_positions
         WHERE CAST(exit_time AS DATE) = ? AND status = 'CLOSED'
     """,
@@ -59,6 +59,7 @@ def get_paper_positions() -> dict:
             {
                 "symbol": c[0], "option_symbol": c[1], "entry": float(c[2]),
                 "exit": float(c[3]), "qty": c[4], "pnl": float(c[5]),
+                "exit_reason": c[6],
             }
             for c in closed_today
         ],
@@ -75,6 +76,7 @@ def record_paper_trade(
     price: float,
     action: str,
     symbol_token: str = "",
+    exit_reason: str | None = None,
 ) -> dict:
     """Record a paper trade entry or exit.
 
@@ -88,6 +90,7 @@ def record_paper_trade(
         price: Execution price.
         action: "ENTRY" or "EXIT"
         symbol_token: Broker token of the option, used to look up its price.
+        exit_reason: "stop_loss" if the system sold at the stop.
 
     Returns:
         dict with status
@@ -125,10 +128,11 @@ def record_paper_trade(
         pnl = (price - entry_price) * quantity
         conn.execute(
             """
-            UPDATE paper_positions SET exit_price = ?, exit_time = ?, status = 'CLOSED', pnl = ?
+            UPDATE paper_positions SET exit_price = ?, exit_time = ?, status = 'CLOSED', pnl = ?,
+                exit_reason = ?
             WHERE id = ?
         """,
-            [price, now, pnl, position[0]],
+            [price, now, pnl, exit_reason, position[0]],
         )
 
     return {"status": "success", "action": action}
@@ -137,9 +141,9 @@ def record_paper_trade(
 def set_stop_loss(option_symbol: str, stop_loss: float, target: float = 0) -> dict:
     """Record the stop-loss level of an open paper position, and mark it on the live chart.
 
-    Call it right after a BUY fills, and again each time you move the stop. This records
-    the level only. It does not place an order: when the option trades at or below the
-    level, you must SELL yourself.
+    Call it right after a BUY fills, and again each time you move the stop. The system
+    checks the option's price about every 10 seconds and sells the position when it is at or
+    below the level. The fill can be below the level if the price falls fast.
 
     Args:
         option_symbol: Option symbol of the open position.
@@ -170,13 +174,25 @@ def set_stop_loss(option_symbol: str, stop_loss: float, target: float = 0) -> di
     return {"status": "success", "option_symbol": option_symbol, "stop_loss": stop_loss}
 
 
+def current_stop(option_symbol: str) -> float | None:
+    """The latest stop-loss of the open position, or None if it has none or is closed."""
+    row = get_db_connection().execute(
+        """
+        SELECT s.stop_loss FROM paper_stops s JOIN paper_positions p ON p.id = s.position_id
+        WHERE p.option_symbol = ? AND p.status = 'OPEN' ORDER BY s.id DESC LIMIT 1
+        """,
+        [option_symbol],
+    ).fetchone()
+    return _number(row[0]) if row else None
+
+
 def get_trades_for_chart() -> list[dict]:
     """Today's trades and any still open, each with every stop-loss level it has had."""
     conn = get_db_connection()
     rows = conn.execute(
         """
         SELECT id, symbol, option_symbol, symbol_token, quantity, entry_price, entry_time,
-               exit_price, exit_time, pnl
+               exit_price, exit_time, pnl, exit_reason
         FROM paper_positions
         WHERE trade_date = ? OR status = 'OPEN' ORDER BY id
         """,
@@ -193,6 +209,7 @@ def get_trades_for_chart() -> list[dict]:
                 "id": r[0], "symbol": r[1], "option_symbol": r[2], "token": r[3] or "",
                 "quantity": int(r[4]), "entry_price": float(r[5]), "entry_time": r[6],
                 "exit_price": _number(r[7]), "exit_time": r[8], "pnl": _number(r[9]),
+                "exit_reason": r[10],
                 "stops": [
                     {"time": s[0], "stop_loss": float(s[1]), "target": _number(s[2])}
                     for s in stops

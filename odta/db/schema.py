@@ -91,6 +91,7 @@ SCHEMA_MIGRATIONS = [
     "ALTER TABLE fno_stocks ADD COLUMN IF NOT EXISTS sector VARCHAR",
     "ALTER TABLE fno_stocks ADD COLUMN IF NOT EXISTS industry VARCHAR",
     "ALTER TABLE paper_positions ADD COLUMN IF NOT EXISTS symbol_token VARCHAR",
+    "ALTER TABLE paper_positions ADD COLUMN IF NOT EXISTS exit_reason VARCHAR",
 ]
 
 

@@ -232,6 +232,7 @@ class TradeMonitor:
             "entry": row["entry_price"],
             "entry_minute": minute(row["entry_time"]),
             "exit": row["exit_price"],
+            "exit_reason": row["exit_reason"],
             "exit_minute": None if is_open else minute(row["exit_time"]),
             "stops": [
                 {"minute": minute(s["time"]), "stop": s["stop_loss"], "target": s["target"]}

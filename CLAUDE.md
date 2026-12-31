@@ -96,13 +96,18 @@ daily_session (SequentialAgent)
 - Both initialize database via `odta.db.schema.initialize_database()`
 
 **Broker Integration:**
-- `broker.name` in config.yaml picks the broker: `paytm_money` or `angel_one`. Both are MCP servers with the same tool names, and option symbols in Angel One's form (RELIANCE24FEB263000CE), which `odta/risk/instruments.py` parses
+- `broker.name` in config.yaml picks the broker: `indmoney`, `paytm_money` or `angel_one`. All are MCP servers with the same tool names, and option symbols in Angel One's form (RELIANCE24FEB263000CE), which `odta/risk/instruments.py` parses
 
 *Paytm Money* (`odta/broker/paytm/`, paper mode only):
 - `login.py` is the daily browser login. `session.py` stores only the read and feed tokens, never the one that can place orders
 - `server.py` is the MCP server. `place_order` is always simulated: do not add an order call here without the owner's approval
 - `candles.py` records one-minute bars from the live feed, because Paytm Money has no candle history. Incomplete candles are reported as such
 - Files are kept in `~/.odta` (override with `ODTA_HOME`)
+
+*INDmoney* (`odta/broker/indmoney/`, paper mode only):
+- `server.py` subclasses the Paytm Money broker and serves the same tools, so `place_order` is simulated here too. A change to the Paytm Money server changes both
+- `login.py` asks for MPIN and TOTP code and stores only the token. That token could place orders (INDmoney has no read-only one), so never add an order call without the owner's approval
+- Candles come from INDmoney's history. `symboltoken` is INDmoney's scrip code, such as `NFO_51011`
 
 *Angel One*:
 - Angel One API accessed via MCP (Model Context Protocol) server
@@ -232,7 +237,7 @@ llm:
 database:
   path: "./data/stocks.duckdb"
 broker:
-  name: "paytm_money"  # or "angel_one"
+  name: "indmoney"  # or "paytm_money" or "angel_one"
   mcp_server_path: "./angel-one-mcp-server"
 guardrails:
   max_daily_loss: 5000
@@ -246,6 +251,7 @@ mode: "paper"  # or "live"
 **.env** (secrets, never commit):
 - `GOOGLE_API_KEY` - Gemini API key
 - `PAYTM_API_KEY`, `PAYTM_API_SECRET` - Used by the Paytm Money login only
+- `INDMONEY_CLIENT_ID` - Used by the INDmoney login. `INDMONEY_ACCESS_TOKEN` is the alternative without TOTP
 - `ANGEL_ONE_*` - Broker credentials (used by MCP server subprocess)
 - `DRY_RUN_MODE` - "true" for paper, "false" for live (also set in config.yaml mode)
 

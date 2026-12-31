@@ -5,7 +5,7 @@ database:
   path: "./data/stocks.duckdb"  # Built by: python -m odta.market_data
 
 broker:
-  name: "paytm_money"  # or "angel_one". Paytm Money is paper mode only
+  name: "indmoney"  # or "paytm_money" or "angel_one". Only angel_one can trade live
   mcp_server_path: "./angel-one-mcp-server"  # used by angel_one only
 
 guardrails:

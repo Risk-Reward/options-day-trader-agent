@@ -99,6 +99,10 @@ guardrails:
   max_open_positions: 2
   max_lots_per_order: 1
   square_off_time: "15:00"
+monitor:
+  enabled: true
+  host: "127.0.0.1"
+  port: 8765
 mode: "paper"   # paper | live
 ```
 
@@ -123,6 +127,25 @@ NSE offers this data for information and personal use, so do not commit or share
 ```bash
 python main.py
 ```
+
+### Watch the paper trades on a live chart
+
+In paper mode, `python main.py` also serves a chart page. Open <http://127.0.0.1:8765> on the same
+computer. It shows, for each trade, the option's candles with the entry, every stop-loss level,
+the target, the exit and the P&L before charges.
+
+- **Stop-loss:** the agent records its stop with `set_stop_loss`. The level is not an order: the
+  agent sells when it sees the price there, and it looks about once a minute. The page says so when
+  a position has no stop, or is still open at its stop.
+- **Likely fake moves:** a small dip below the last support that recovers, or the mirror case above
+  resistance, in NIFTY 50, NIFTY BANK, the watchlist and the traded stocks. Each one is
+  highlighted on the page and in the agent's window for 15 minutes. **Turn on pop-ups** also shows
+  it as a desktop notification. They are information only (rules and test:
+  `odta/monitor/fake_moves.py`).
+- **On your phone:** set `monitor.host` to `"0.0.0.0"` in `config.yaml`, allow Python through the
+  firewall for private networks, and open `http://<computer's address>:8765` on the same Wi-Fi.
+  The page has no password, so do not do this on a public network.
+- **Later:** each day's chart is saved in `.odta/charts` in your home folder.
 
 ### Interactive debugging with ADK Web UI
 
@@ -159,6 +182,7 @@ This script deletes all test/runtime data but preserves reference tables (fno_st
 odta/
 ├── agents/          # ADK agent definitions (root, trader, pre_market, news, eod, loop_controller)
 ├── tools/           # Native Python tools (sql, greeks, indicators, charts, sentiment, diary, logger)
+├── monitor/         # Live chart page of the paper trades, and fake move warnings
 ├── risk/            # Risk manager callback (before_tool_callback)
 ├── prompts/         # System prompts (dynamic instruction functions)
 ├── db/              # DuckDB connection + schema

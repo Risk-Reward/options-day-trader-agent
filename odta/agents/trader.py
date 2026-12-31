@@ -15,7 +15,7 @@ from odta.tools.market_sentiment import get_market_regime, get_sector_sentiment
 from odta.tools.trade_diary import read_trade_diary, write_trade_diary
 from odta.tools.decision_logger import log_decision
 from odta.tools.charts import generate_chart, generate_index_chart
-from odta.tools.paper_tracker import get_paper_positions
+from odta.tools.paper_tracker import get_paper_positions, set_stop_loss
 from odta.tools.time_helpers import get_current_time
 from odta.prompts.trader import trader_instruction
 from odta.agents.messages import text_content
@@ -47,7 +47,7 @@ def build_trader_agent(config, broker_tools, risk_manager):
 
     # Fills are recorded by the risk manager, never by the LLM
     if config.mode == "paper":
-        native_tools.append(get_paper_positions)
+        native_tools += [get_paper_positions, set_stop_loss]
 
     def stop_at_square_off(callback_context, llm_request):
         """End a long trader turn at square-off time, so that square-off can start."""

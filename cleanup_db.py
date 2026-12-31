@@ -26,6 +26,7 @@ def get_table_counts(conn):
         "trade_diary": "Runtime",
         "decision_log": "Runtime",
         "paper_positions": "Runtime",
+        "paper_stops": "Runtime",
         # Reference tables (will be preserved)
         "fno_stocks": "Reference",
         "daily_ohlcv": "Reference",
@@ -81,6 +82,7 @@ def cleanup_database(conn, dry_run=False):
         "trade_diary",
         "decision_log",
         "paper_positions",
+        "paper_stops",
     ]
 
     deleted_counts = {}

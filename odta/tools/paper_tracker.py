@@ -4,6 +4,10 @@ from odta.constants import IST
 from odta.db.connection import get_db_connection
 
 
+def _number(value) -> float | None:
+    return None if value is None else float(value)
+
+
 def get_paper_positions() -> dict:
     """Get current paper trading positions and P&L.
 
@@ -11,15 +15,21 @@ def get_paper_positions() -> dict:
     Returns simulated positions tracked locally.
 
     Returns:
-        dict with open positions, closed positions today, and total P&L
+        dict with open positions (with their stop-loss and target, null if not set),
+        closed positions today, and total P&L
     """
     conn = get_db_connection()
     today = datetime.now(IST).date()
 
     open_positions = conn.execute(
         """
-        SELECT symbol, option_symbol, transaction_type, quantity, entry_price, entry_time
-        FROM paper_positions
+        SELECT symbol, option_symbol, transaction_type, quantity, entry_price, entry_time,
+               s.stop_loss, s.target
+        FROM paper_positions p
+        LEFT JOIN (
+            SELECT position_id, stop_loss, target FROM paper_stops
+            QUALIFY row_number() OVER (PARTITION BY position_id ORDER BY id DESC) = 1
+        ) s ON s.position_id = p.id
         WHERE status = 'OPEN'
     """
     ).fetchall()
@@ -41,6 +51,7 @@ def get_paper_positions() -> dict:
             {
                 "symbol": p[0], "option_symbol": p[1], "type": p[2],
                 "qty": p[3], "entry_price": float(p[4]), "entry_time": str(p[5]),
+                "stop_loss": _number(p[6]), "target": _number(p[7]),
             }
             for p in open_positions
         ],
@@ -121,3 +132,71 @@ def record_paper_trade(
         )
 
     return {"status": "success", "action": action}
+
+
+def set_stop_loss(option_symbol: str, stop_loss: float, target: float = 0) -> dict:
+    """Record the stop-loss level of an open paper position, and mark it on the live chart.
+
+    Call it right after a BUY fills, and again each time you move the stop. This records
+    the level only. It does not place an order: when the option trades at or below the
+    level, you must SELL yourself.
+
+    Args:
+        option_symbol: Option symbol of the open position.
+        stop_loss: Option premium at which you will exit, not a price of the stock.
+        target: Option premium at which you will take profit. 0 if there is none.
+
+    Returns:
+        dict with status
+    """
+    conn = get_db_connection()
+    position = conn.execute(
+        """
+        SELECT id FROM paper_positions
+        WHERE UPPER(option_symbol) = ? AND status = 'OPEN' ORDER BY id DESC LIMIT 1
+        """,
+        [option_symbol.strip().upper()],
+    ).fetchone()
+    if not position:
+        return {"status": "error", "reason": f"No open position in {option_symbol}"}
+    if not stop_loss > 0:
+        return {"status": "error", "reason": "stop_loss must be an option premium above 0"}
+    if target and not target > stop_loss:
+        return {"status": "error", "reason": "target must be above stop_loss"}
+    conn.execute(
+        "INSERT INTO paper_stops (position_id, set_at, stop_loss, target) VALUES (?, ?, ?, ?)",
+        [position[0], datetime.now(IST).replace(tzinfo=None), stop_loss, target or None],
+    )
+    return {"status": "success", "option_symbol": option_symbol, "stop_loss": stop_loss}
+
+
+def get_trades_for_chart() -> list[dict]:
+    """Today's trades and any still open, each with every stop-loss level it has had."""
+    conn = get_db_connection()
+    rows = conn.execute(
+        """
+        SELECT id, symbol, option_symbol, symbol_token, quantity, entry_price, entry_time,
+               exit_price, exit_time, pnl
+        FROM paper_positions
+        WHERE trade_date = ? OR status = 'OPEN' ORDER BY id
+        """,
+        [datetime.now(IST).date()],
+    ).fetchall()
+    trades = []
+    for r in rows:
+        stops = conn.execute(
+            "SELECT set_at, stop_loss, target FROM paper_stops WHERE position_id = ? ORDER BY id",
+            [r[0]],
+        ).fetchall()
+        trades.append(
+            {
+                "id": r[0], "symbol": r[1], "option_symbol": r[2], "token": r[3] or "",
+                "quantity": int(r[4]), "entry_price": float(r[5]), "entry_time": r[6],
+                "exit_price": _number(r[7]), "exit_time": r[8], "pnl": _number(r[9]),
+                "stops": [
+                    {"time": s[0], "stop_loss": float(s[1]), "target": _number(s[2])}
+                    for s in stops
+                ],
+            }
+        )
+    return trades

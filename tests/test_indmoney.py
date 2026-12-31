@@ -285,15 +285,33 @@ def test_expired_login_is_reported_through_the_server(ind_agent, ind, trading_db
 
 
 def test_check_covers_every_part_of_the_connection(ind, capsys):
-    now = datetime.now(IST)
-    bar = [(now - timedelta(minutes=5), 1, 1, 1, 1, 1)]
-    assert not asyncio.run(login.check())  # no candles
-    # The check asks for the option nearest to 1,501, one strike each side
+    bar = [(datetime.now(IST) - timedelta(minutes=5), 1, 1, 1, 1, 1)]
     for code in ["NSE_2885", "NIDX_40000001", *(f"NFO_{n}" for n in range(40000, 40200))]:
         ind.candles[code] = bar
-    capsys.readouterr()
     assert asyncio.run(login.check())
     output = capsys.readouterr().out
     assert "3 stocks with options, 3 indices" in output
     assert "NIFTY 50: 24000.0" in output
-    assert output.count("1 one-minute candles") == 3
+    assert output.count("OK ") == 7 and "FAILED" not in output
+
+
+def test_check_reports_each_part_on_its_own(ind, capsys):
+    ind.candles["NSE_2885"] = [(datetime.now(IST) - timedelta(minutes=5), 1, 1, 1, 1, 1)]
+    ind.broken = {"/market/instruments"}
+    assert not asyncio.run(login.check())
+    output = capsys.readouterr().out
+    assert "OK      Share price" in output
+    assert "OK      One-minute candles, RELIANCE" in output
+    assert "FAILED  One-minute candles, NIFTY 50: none" in output
+    assert "FAILED  Contract list: HTTP 512" in output
+    assert "SKIPPED Option prices" in output
+
+
+def test_a_fault_at_indmoney_does_not_stop_the_start_but_a_refused_login_does(ind, capsys):
+    ind.broken = {"/market/quotes"}
+    login.start_check()
+    assert "WARNING" in capsys.readouterr().out
+    assert ind_session.saved_token() == "token"
+    ind.tokens = set()
+    with pytest.raises(LoginRequired):
+        login.start_check()

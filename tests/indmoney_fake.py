@@ -83,6 +83,7 @@ class FakeIndmoney:
         self.tokens = {"token"}
         self.candles: dict[str, list] = {}  # code -> [(datetime, open, high, low, close, volume)]
         self.requests: list[tuple[str, str]] = []
+        self.broken = {"/user/profile"}  # seen on the real service
         self.windows: list[tuple[int, int]] = []
         fake = self
 
@@ -114,8 +115,8 @@ class FakeIndmoney:
                 fake.requests.append(("GET", url.path))
                 if self.headers.get("Authorization") not in fake.tokens:
                     return self._answer(401, {"message": "TokenException"})
-                if url.path == "/user/profile":
-                    return self._answer(200, {"status": "success", "data": {}})
+                if any(url.path.startswith(p) for p in fake.broken):
+                    return self._answer(512, {"status": "error", "message": "Unable to fetch"})
                 if url.path == "/market/instruments":
                     return self._answer(200, texts()[query["source"]])
                 codes = query["scrip-codes"].split(",")

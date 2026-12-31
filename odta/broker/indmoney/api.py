@@ -70,12 +70,15 @@ def generate_token(client_id: str, mpin: str, code: str, transport=None) -> tupl
 
 
 def verify_login(transport=None) -> None:
-    """Ask INDmoney whether the token works. If a saved one was replaced on the website,
-    drop it and try the one in .env."""
+    """Ask INDmoney whether the token works, with a price. If a saved one was replaced on
+    the website, drop it and try the one in .env.
+
+    Not with /user/profile: that call has failed with a server error (HTTP 512) for a new
+    token, and the agent does not need it."""
     while True:
         token = ind_session.load()
         try:
-            _json(_get("/user/profile", token, transport, timeout=30))
+            _json(_get("/market/quotes/full?scrip-codes=NSE_2885", token, transport, timeout=30))
             return
         except LoginRequired:
             if ind_session.saved_token() != token:

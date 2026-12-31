@@ -75,6 +75,14 @@ def test_later_candles_never_change_earlier_marks():
         assert seen == [m for m in final if m.confirmed_minute <= now]
 
 
+def test_a_candle_without_its_last_minute_waits_for_it():
+    minutes = [Bar(m, 100, 101, 99, 100) for m in range(600, 609)]  # 10:09 is late
+    assert [b.minute for b in five_minute_bars(minutes, 610.5)] == [600]
+    late = Bar(609, 100, 105, 99, 104)
+    assert five_minute_bars(minutes + [late], 611)[-1].close == 104
+    assert [b.minute for b in five_minute_bars(minutes, 613)] == [600, 605]  # nothing traded
+
+
 # --- stop-loss levels ------------------------------------------------------------------
 
 def buy(symbol=CE, price=100.0):
@@ -155,6 +163,18 @@ def test_open_trade_shows_entry_stop_and_running_pnl(monitor):
     assert [c[5] for c in trade["candles"]] == [0, 1]
     assert [m["symbol"] for m in data["markets"]] == ["NIFTY 50", "NIFTY BANK", "RELIANCE"]
     assert data["problems"] == []
+
+
+def test_previous_day_levels_come_from_the_market_database(monitor, trading_db):
+    assert snapshot(monitor)["markets"][0]["previous_day"] is None  # no market data yet
+    trading_db.execute("CREATE TABLE index_ohlcv (index_name VARCHAR, date DATE, high DOUBLE, low DOUBLE)")
+    trading_db.execute(
+        "INSERT INTO index_ohlcv VALUES ('Nifty 50', '2026-02-10', 1, 1), "
+        "('Nifty 50', '2026-02-11', 25500, 25300), ('Nifty 50', '2026-02-12', 2, 2)"
+    )
+    nifty, bank, *_ = snapshot(monitor)["markets"]
+    assert nifty["previous_day"] == {"date": "2026-02-11", "high": 25500, "low": 25300}
+    assert bank["previous_day"] is None
 
 
 def test_stop_reached_is_flagged(monitor):

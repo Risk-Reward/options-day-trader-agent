@@ -16,8 +16,11 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import duckdb
+
 from odta.broker.paytm.session import home
 from odta.constants import IST, MARKET_CLOSE, MARKET_OPEN
+from odta.db.connection import get_db_connection
 from odta.monitor.fake_moves import Bar, find_fake_moves, five_minute_bars
 from odta.risk.instruments import stocks_named_in
 from odta.risk.position_book import BrokerError
@@ -257,7 +260,27 @@ class TradeMonitor:
             "symbol": name,
             "candles": [self._candle(b) for b in bars],
             "fake_moves": [asdict(m) for m in moves],
+            "previous_day": self._previous_day(name, now),
         }
+
+    @staticmethod
+    def _previous_day(name: str, now: datetime) -> dict | None:
+        """High and low of the last trading day in the market database."""
+        table, column = (
+            ("index_ohlcv", "index_name") if name in INDICES else ("daily_ohlcv", "symbol")
+        )
+        try:
+            row = get_db_connection().execute(
+                f"SELECT date, high, low FROM {table} WHERE UPPER({column}) = ? AND date < ? "
+                "ORDER BY date DESC LIMIT 1",
+                [name, now.date()],
+            ).fetchone()
+        except duckdb.Error as e:
+            logger.debug("No previous day for %s: %s", name, e)
+            return None
+        if not row or not row[1] or not row[2]:
+            return None
+        return {"date": str(row[0])[:10], "high": float(row[1]), "low": float(row[2])}
 
     async def _token(self, name: str) -> str:
         """The broker's token of an index, or of the share behind an option."""

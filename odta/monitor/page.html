@@ -35,6 +35,7 @@ button { font: inherit; min-height: 36px; padding: 0 12px; border-radius: 8px; b
 button[aria-pressed=true] { border-color: var(--ink); font-weight: 600; }
 svg { display: block; width: 100%; margin-top: 8px; touch-action: pan-y; }
 svg text { fill: var(--muted); font-size: 11px; } svg text.strong { fill: var(--ink); font-weight: 600; }
+svg text.halo { fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
 .readout { min-height: 20px; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
 summary { cursor: pointer; min-height: 28px; } .scroll { overflow-x: auto; }
@@ -94,6 +95,26 @@ function grouped(candles, size) {
   return out;
 }
 
+// Nearest support and resistance. A swing low is a closed 5-minute candle with two higher lows on
+// each side, as in fake_moves.py. It stays a support until a later candle closes below it.
+function nearestLevels(candles) {
+  const bars = grouped(candles, 5), last = bars[bars.length - 1];
+  const lastMinute = candles.length ? candles[candles.length - 1][0] : 0;
+  if (last && (last.m + 5 > data.now || (lastMinute !== last.m + 4 && data.now < last.m + 8))) bars.pop();
+  if (!bars.length) return {};
+  const price = bars[bars.length - 1].c, found = {};
+  for (let i = 2; i < bars.length - 2; i++) {
+    const near = bars.slice(i - 2, i + 3), after = bars.slice(i + 1);
+    if (!near.every((b, k) => b.ok && b.m === bars[i].m + 5 * (k - 2))) continue;
+    const others = near.filter(b => b !== bars[i]), { l, h, m } = bars[i];
+    if (l <= price && others.every(b => b.l > l) && after.every(b => b.c >= l) && !(found.support?.value > l))
+      found.support = { value: l, minute: m };
+    if (h >= price && others.every(b => b.h < h) && after.every(b => b.c <= h) && !(found.resistance?.value < h))
+      found.resistance = { value: h, minute: m };
+  }
+  return found;
+}
+
 function ticks(lo, hi) {
   const raw = (hi - lo) / 4, unit = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map(k => k * unit).find(s => s >= raw);
@@ -115,6 +136,10 @@ function chart(spec, width, name) {
     ...spec.marks.map(k => k.v), ...spec.steps.flatMap(s => s.points.map(p => p.v))].filter(v => v != null);
   if (!values.length) return el("p", { className: "muted" }, "No candles recorded yet.");
   let lo = Math.min(...values), hi = Math.max(...values);
+  // Yesterday's levels are drawn only where they do not squash today's candles
+  const reach = (hi - lo) * 0.6;
+  const zones = (spec.zones || []).filter(z => !z.optional || (z.value > lo - reach && z.value < hi + reach));
+  for (const z of zones) { lo = Math.min(lo, z.value); hi = Math.max(hi, z.value); }
   const pad = (hi - lo || hi * 0.01 || 1) * 0.12; lo -= pad; hi += pad;
   const x = m => left + (m - from) / (to - from) * (width - left - right);
   const y = v => top + (hi - v) / (hi - lo) * (height - top - bottom);
@@ -140,6 +165,10 @@ function chart(spec, width, name) {
     draw(svg, "line", { x1: mid, x2: mid, y1: y(b.h), y2: y(b.l), stroke: color, "stroke-width": 1.2, opacity });
     draw(svg, "rect", { x: mid - body / 2, width: body, y: y(Math.max(b.o, b.c)), height: Math.max(1.5, Math.abs(y(b.o) - y(b.c))), fill: color, opacity });
   }
+  for (const z of zones) {
+    draw(svg, "line", { x1: x(Math.max(from, z.start)), x2: edge, y1: y(z.value), y2: y(z.value), stroke: "var(--muted)", "stroke-width": 1.5, "stroke-dasharray": z.optional ? "1 4" : "6 4" });
+    draw(svg, "text", { x: edge - 2, y: y(z.value) + (z.above ? -4 : 13), "text-anchor": "end", class: "halo" }, z.name);
+  }
   // Stop and target move in steps, at the time they were changed
   for (const s of spec.steps) {
     let path = "";
@@ -151,14 +180,14 @@ function chart(spec, width, name) {
     if (path) draw(svg, "path", { d: path, fill: "none", stroke: s.color, "stroke-width": 1.8, "stroke-dasharray": s.dash || "none" });
   }
   // Names at the right edge, moved apart where they would overlap
-  const names = spec.levels.map(l => ({ ...l, at: y(l.value) })).sort((a, b) => a.at - b.at);
+  const names = [...spec.levels, ...zones.map(z => ({ name: "", value: z.value, color: "var(--muted)" }))].map(l => ({ ...l, at: y(l.value) })).sort((a, b) => a.at - b.at);
   names.forEach((n, i) => { n.text = i ? Math.max(n.at, names[i - 1].text + 14) : n.at; });
   const over = names.length ? names[names.length - 1].text - (height - bottom) : 0;
   if (over > 0) for (let i = names.length - 1, limit = height - bottom; i >= 0; i--, limit -= 14) names[i].text = Math.min(names[i].text, limit);
   for (const n of names) {
     if (n.line) draw(svg, "line", { x1: x(Math.max(from, Math.min(to, n.start))), x2: edge, y1: n.at, y2: n.at, stroke: n.color, "stroke-width": 1.2, "stroke-dasharray": n.dash || "none" });
     draw(svg, "line", { x1: edge + 1, x2: edge + 9, y1: n.at, y2: n.text, stroke: n.color, "stroke-width": 1.5 });
-    draw(svg, "text", { x: edge + 12, y: n.text + 4, class: "strong" }, `${n.name} ${price(n.value)}`);
+    draw(svg, "text", { x: edge + 12, y: n.text + 4, class: "strong" }, `${n.name} ${price(n.value)}`.trim());
   }
   for (const f of spec.fakes || []) {
     if (!inside(f.extreme_minute)) continue;
@@ -246,15 +275,33 @@ function tradeCard(t, width) {
 
 function marketCard(m, width) {
   const last = m.candles[m.candles.length - 1], trades = data.trades.filter(t => t.symbol === m.symbol), t = trades[0];
-  const spec = { candles: m.candles, endAt: last ? last[0] + 1 : data.now, steps: [], marks: [], fakes: m.fake_moves,
+  const { support, resistance } = nearestLevels(m.candles), yesterday = m.previous_day;
+  // The stored day can be older than yesterday, so it is always named by its date
+  const day = yesterday && new Date(`${yesterday.date}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const zones = [];
+  if (support) zones.push({ name: "Support", value: support.value, start: support.minute });
+  if (resistance) zones.push({ name: "Resistance", value: resistance.value, start: resistance.minute, above: true });
+  if (yesterday) zones.push({ name: `Low of ${day}`, value: yesterday.low, start: OPEN, optional: true },
+    { name: `High of ${day}`, value: yesterday.high, start: OPEN, optional: true, above: true });
+  const levelRows = [...(resistance ? [["Resistance", price(resistance.value), `High at ${clock(resistance.minute)}`]] : []),
+    ...(support ? [["Support", price(support.value), `Low at ${clock(support.minute)}`]] : []),
+    ...(yesterday ? [[`High of ${day}`, price(yesterday.high), "Previous trading day"], [`Low of ${day}`, price(yesterday.low), "Previous trading day"]] : [])];
+  const missing = [...(support ? [] : ["support"]), ...(resistance ? [] : ["resistance"])];
+  const isIndex = m.symbol.startsWith("NIFTY ");
+  const spec = { zones, candles: m.candles, endAt: last ? last[0] + 1 : data.now, steps: [], marks: [], fakes: m.fake_moves,
     levels: last ? [{ name: "Now", value: last[4], color: "var(--ink)" }] : [],
     band: t && [t.entry_minute, t.exit_minute == null ? data.now : t.exit_minute] };
   return el("section", { className: "card" },
     el("div", { className: "row" }, el("h2", {}, m.symbol),
       el("span", { className: "muted" }, `${m.fake_moves.length} likely fake ${m.fake_moves.length === 1 ? "move" : "moves"}`)),
-    chart(spec, width, `Price of ${m.symbol} with likely fake moves`),
+    isIndex ? el("p", { className: "muted" }, "Levels and warnings only. The agent trades stock options, so no entry, stop or exit appears here.") : null,
+    missing.length ? el("p", { className: "muted" }, data.now < OPEN + 30 && missing.length === 2
+      ? "Support and resistance appear from about 09:40, once enough candles have closed."
+      : `No ${missing.join(" or ")} from today's candles near the current price.`) : null,
+    chart(spec, width, `Price of ${m.symbol} with support, resistance and likely fake moves`),
     legend([["var(--up)", "Close above open"], ["var(--down)", "Close below open"], ["var(--fake)", "Fake move and the level it broke"],
       ...(t ? [["var(--grid)", trades.length > 1 ? "Latest trade was open" : "Trade was open"]] : [])]),
+    levelRows.length ? table(`l${m.symbol}`, "Support and resistance as a table", ["Level", "Price", "From"], levelRows) : null,
     m.fake_moves.length ? table(`m${m.symbol}`, "Fake moves as a table", ["Known at", "Type", "Level", "Went to"],
       m.fake_moves.map(f => [clock(f.confirmed_minute), f.side === "support" ? "Fake low" : "Fake high", price(f.level), price(f.extreme)])) : null);
 }
@@ -287,6 +334,7 @@ function render() {
     ...(alerts.length ? [el("section", { className: "card alert", role: "status" }, ...alerts.map(a => el("p", {}, a)))] : []),
     ...(data.trades.length ? data.trades.map(t => tradeCard(t, width)) : [el("p", { className: "card muted" }, "No trades yet today.")]),
     ...[...data.markets].sort((a, b) => data.trades.some(t => t.symbol === b.symbol) - data.trades.some(t => t.symbol === a.symbol)).map(m => marketCard(m, width)),
+    el("p", { className: "muted" }, "Support is the nearest low of today below the price that has two higher lows on each side (5-minute candles) and that no later candle has closed below. Resistance is the mirror case. Both use closed candles only."),
     el("p", { className: "muted" }, "A fake low is a dip of 0.1 to 1 average 5-minute candles below the last support that closes back above it within 15 minutes. A fake high is the mirror case. Marks appear after the candle that recovers has closed. On past prices, the recovery carried on over the next 30 minutes in only 50% to 52% of cases, so do not trade on these marks alone. Faded candles have some trades missing."));
 }
 

@@ -13,6 +13,7 @@ description: Support and resistance of NIFTY over the last 5 days and 1, 2 and 3
 | 1, 2 and 3-month | The same, for days after the same calendar date 1, 2 or 3 months before the last completed day |
 | Swing (`support`, `resistance` at the top level) | Today's five-minute low with 2 higher lows on each side that no later candle closed below, or yesterday's low. The mirror for resistance |
 
+- The windows include the official close, which can be the high or low of a day.
 - Today is not part of the 5-day and monthly windows.
 - A low above the price is no support, and a high below it is no resistance.
 - If windows share a price, it is one level with several names.

@@ -55,7 +55,11 @@ def at_the_money(price: float) -> float:
 
 
 def minute_bars(rows: list) -> pd.DataFrame:
-    """Candles as the broker gives them, [start, open, high, low, close, ...], indexed by end."""
+    """Candles as the broker gives them, [start, open, high, low, close, ...], indexed by end.
+
+    The candle that starts at 15:30 has the official close. It is kept here for window_levels, and
+    session_bars drops it for the setups, because their backtests did not have it.
+    """
     frame = pd.DataFrame(
         [r[1:5] for r in rows], columns=["open", "high", "low", "close"],
         index=pd.DatetimeIndex([pd.Timestamp(r[0]).tz_localize(None) for r in rows])
@@ -64,7 +68,11 @@ def minute_bars(rows: list) -> pd.DataFrame:
     )
     frame = frame[~frame.index.duplicated(keep="last")].sort_index()
     minutes = minute_of(frame.index)
-    return frame[(minutes > OPEN) & (minutes <= CLOSE)]
+    return frame[(minutes > OPEN) & (minutes <= CLOSE + 1)]
+
+
+def session_bars(bars: pd.DataFrame) -> pd.DataFrame:
+    return bars[minute_of(bars.index) <= CLOSE]
 
 
 def minute_of(index: pd.DatetimeIndex) -> np.ndarray:
@@ -290,7 +298,7 @@ def support_and_resistance(
 
 def window_levels(history: pd.DataFrame) -> dict[str, float | None]:
     """Lowest low and highest high of the last 5 completed days, and of the last 1, 2 and 3
-    calendar months. None if the candles do not go back far enough."""
+    calendar months, official closes included. None if the candles do not go back far enough."""
     days = pd.DatetimeIndex(sorted(set(history.index.normalize())))
     last = days[-1]
     starts = {"5d": days[-5] if len(days) >= 5 else None}

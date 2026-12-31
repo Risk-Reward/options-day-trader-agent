@@ -57,3 +57,11 @@ def largest_lot_size() -> int:
         "(SELECT lot_size FROM fno_stocks UNION ALL SELECT lot_size FROM fno_lots)"
     ).fetchone()
     return int(row[0] or 0)
+
+
+def stocks_named_in(text: str) -> list[str]:
+    """The F&O stocks that a free text names in capitals, in order of appearance."""
+    rows = get_db_connection().execute("SELECT symbol FROM fno_stocks").fetchall()
+    known = {symbol for (symbol,) in rows}
+    words = re.findall(r"[A-Z0-9&]+(?:-[A-Z0-9]+)*", text)
+    return list(dict.fromkeys(w for w in words if w in known))

@@ -33,6 +33,14 @@ def trader_instruction(context: ReadonlyContext) -> str:
 
     position_tool = "get_paper_positions" if mode == "paper" else "get_positions"
 
+    stop_rule = (
+        "\n- Right after a BUY fills, call set_stop_loss with your stop level (an option premium)."
+        " Call it again when you trail the stop. It marks the level on the owner's live chart"
+        " and places no order."
+        if mode == "paper"
+        else ""
+    )
+
     return f"""You are an expert Indian F&O options day trader operating autonomously.
 
 === MODE ===
@@ -101,7 +109,7 @@ Watchlist: {watchlist}
 - Quantity is in shares: use lot_size from fno_lots for the contract's expiry_month (e.g. FEB26). Max {max_lots} lot(s) per order.
 - To exit, SELL the full quantity you hold. Exits are never blocked by the limits above.
 - Selling to open, adding to a position, and GTT rules are rejected.
-- There are no resting stop-loss orders. Watch your stop level and exit yourself.
+- There are no resting stop-loss orders. Watch your stop level and exit yourself.{stop_rule}
 - P&L, position count and paper fills are recorded by the system, not by you.
 - All positions are closed automatically at {square_off} IST or at the loss limit.
 

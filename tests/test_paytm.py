@@ -16,6 +16,7 @@ from odta.broker.paytm.instruments import SecurityMaster, _parse_expiry
 from odta.broker.paytm.session import LoginRequired, PaytmError, Session
 from odta.constants import IST, StateKeys
 from odta.models.config import AppConfig
+from odta.monitor import trade_chart
 from odta.risk.instruments import lot_size_of, underlying_of
 from odta.risk.position_book import BrokerError, PositionBook
 from tests.paytm_fake import (
@@ -353,6 +354,45 @@ def test_paper_day_through_the_agent(
         "SELECT status, quantity, entry_price, exit_price FROM paper_positions"
     ).fetchall() == [("CLOSED", 500, 100, 89)]
     assert all("order" not in path for _, path in paytm.requests)
+
+
+def test_live_chart_follows_a_paper_day(
+    paytm_agent, paytm, trading_db, tmp_path, monkeypatch, set_clock
+):
+    """The chart reads from the same broker connection while the agent trades."""
+    monkeypatch.setattr(trade_chart, "datetime", set_clock(14, 55))
+    paytm_agent.monitor.port = 0
+    day = Day(tmp_path, monkeypatch, trade_chart.datetime, config=paytm_agent)
+    day.trader.script = [
+        ("place_order", order(symbol(), symboltoken="")),
+        ("set_stop_loss", {"option_symbol": symbol(), "stop_loss": 90, "target": 120}),
+    ]
+    seen = []
+
+    async def run():
+        monitor = trade_chart.TradeMonitor(
+            day.root.find_agent("square_off").book, paytm_agent, refresh_seconds=0.01
+        )
+        real = monitor.snapshot
+
+        async def snapshot():
+            seen.append(await real())
+            return seen[-1]
+
+        monkeypatch.setattr(monitor, "snapshot", snapshot)
+        monitor.start()
+        state = await day.run()
+        await monitor.stop()
+        return state
+
+    state = asyncio.run(run())
+
+    assert state[StateKeys.SQUARE_OFF_RESULT] == "All positions are closed."
+    assert any(t["last"] == 100 and t["stops"] for s in seen for t in s["trades"])
+    (trade,) = seen[-1]["trades"]
+    assert (trade["entry"], trade["exit"]) == (100, 100)
+    assert (trade["stops"][0]["stop"], trade["stops"][0]["target"]) == (90, 120)
+    assert any(m["symbol"] == "RELIANCE" for s in seen for m in s["markets"])
 
 
 def test_expired_login_blocks_entries(paytm_agent, paytm, trading_db, monkeypatch):

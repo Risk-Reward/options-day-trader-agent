@@ -119,7 +119,7 @@ daily_session (SequentialAgent)
 - Critical: callbacks run BEFORE broker tools, not after
 
 **Data Flow:**
-- DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`
+- DuckDB at `config.database.path` contains: `fno_stocks`, `ban_list`, `trade_diary`, `decision_log`, `paper_positions`, `paper_stops` (every stop-loss level the trader set with `set_stop_loss`; no order rests at it)
 - `odta/market_data.py` builds `fno_stocks`, `fno_lots` (lot size per expiry month), `daily_ohlcv` (adjusted, rebuilt on each refresh), `index_ohlcv` and `ban_list` from NSE files. `main.py` refreshes them at startup
 - `nse_daily_raw` holds prices as published. `price_adjustments` holds the split, bonus and demerger factors
 - Agent reads `fno_stocks` via `sql_agent` tool for market analysis
@@ -148,6 +148,10 @@ daily_session (SequentialAgent)
 
 **odta/risk/**: Risk management
 - `callbacks.py` - `before_tool_callback` function for trader_agent (blocks violations)
+
+**odta/monitor/**: Live chart of the paper trades (started by `main.py`, paper mode only)
+- `trade_chart.py` - Reads trades and candles, serves `page.html`, saves one page per day in `~/.odta/charts`. It runs in the agent's process because DuckDB allows one, only reads, and must never stop trading
+- `fake_moves.py` - Marks likely fake breaks of support or resistance (inducement). Information only: tested, no edge. Do not use it for entries
 
 **odta/prompts/**: System prompts (dynamic instruction functions)
 - Return strings that get injected into agent `instruction` parameter

@@ -54,6 +54,10 @@ class PositionBook:
         self._tools = None
         self.is_paper = mode == "paper"
 
+    @property
+    def is_connected(self) -> bool:
+        return self._tools is not None
+
     async def connect(self) -> None:
         """Start the broker server, if it is not running yet."""
         if self._tools is None:
@@ -173,13 +177,16 @@ class PositionBook:
         )
         if result["status"] != "success":
             return result
-        return {
+        fill = {
             "status": "PAPER_FILLED",
             "tradingsymbol": symbol,
             "transactiontype": side,
             "quantity": quantity,
             "fill_price": price,
         }
+        if side == "BUY":
+            fill["next_step"] = "Call set_stop_loss now with your stop level for this option."
+        return fill
 
     async def square_off_all(self) -> dict:
         """Close every open position, without the LLM. Returns what was left open."""

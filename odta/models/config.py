@@ -34,11 +34,20 @@ class GuardrailsConfig(BaseModel):
     pre_market_start: str = PRE_MARKET_START_STR
 
 
+class MonitorConfig(BaseModel):
+    """The live chart page. It runs in paper mode only."""
+
+    enabled: bool = True
+    host: str = "127.0.0.1"  # "0.0.0.0" also lets phones on the same Wi-Fi open it
+    port: int = 8765
+
+
 class AppConfig(BaseModel):
     llm: LLMConfig
     database: DatabaseConfig = DatabaseConfig()
     broker: BrokerConfig = BrokerConfig()
     guardrails: GuardrailsConfig = GuardrailsConfig()
+    monitor: MonitorConfig = MonitorConfig()
     mode: str = "paper"
 
     @model_validator(mode="after")

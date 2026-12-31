@@ -10,6 +10,7 @@ from google.genai import types
 from odta.broker.paytm import session as paytm_session
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
+from odta.monitor.trade_chart import TradeMonitor
 from odta.db.schema import initialize_database
 from odta.market_data import MarketDataError, refresh as refresh_market_data
 from odta.risk.instruments import largest_lot_size
@@ -88,6 +89,17 @@ async def main():
     print(f"=== ODTA Starting | {today} | Mode: {config.mode.upper()} ===")
     logger.info(f"Session created: {session.id} | Mode: {config.mode}")
 
+    async def read_watchlist():
+        current = await session_service.get_session(
+            app_name="odta", user_id="trader", session_id=session.id
+        )
+        return current.state.get(StateKeys.WATCHLIST)
+
+    monitor = None
+    if config.monitor.enabled and config.mode == "paper":
+        monitor = TradeMonitor(root_agent.find_agent("square_off").book, config, read_watchlist)
+        monitor.start()
+
     # Kick off the trading day
     content = types.Content(
         role="user",
@@ -137,6 +149,9 @@ async def main():
         result = await root_agent.find_agent("square_off").book.square_off_all()
         logger.info(f"Square-off after failure: {result}")
         raise
+    finally:
+        if monitor:
+            await monitor.stop()
 
     print(f"=== ODTA Shutdown | {today} ===")
     logger.info("ODTA shutdown complete")

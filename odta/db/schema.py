@@ -5,6 +5,7 @@ SEQUENCES_DDL = [
     "CREATE SEQUENCE IF NOT EXISTS trade_diary_id_seq",
     "CREATE SEQUENCE IF NOT EXISTS decision_log_id_seq",
     "CREATE SEQUENCE IF NOT EXISTS paper_positions_id_seq",
+    "CREATE SEQUENCE IF NOT EXISTS paper_stops_id_seq",
 ]
 
 NEW_TABLES_DDL = [
@@ -65,6 +66,15 @@ NEW_TABLES_DDL = [
         exit_time TIMESTAMP,
         status VARCHAR DEFAULT 'OPEN',
         pnl DECIMAL(12,2)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS paper_stops (  -- one row per change, so trailing can be seen
+        id INTEGER DEFAULT nextval('paper_stops_id_seq') PRIMARY KEY,
+        position_id INTEGER NOT NULL,
+        set_at TIMESTAMP NOT NULL,
+        stop_loss DECIMAL(12,2) NOT NULL,
+        target DECIMAL(12,2)
     )
     """,
     """

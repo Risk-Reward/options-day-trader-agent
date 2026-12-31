@@ -15,6 +15,9 @@ guardrails:
   square_off_time: "15:00"
   pre_market_start: "08:45"
 
+news:
+  source: "nse_filings"  # free. "google_search" needs billing on the Gemini API key
+
 monitor:  # live chart of the paper trades, open it in a browser on this computer
   enabled: true
   host: "127.0.0.1"  # "0.0.0.0" also lets anyone on your Wi-Fi open it, such as your phone

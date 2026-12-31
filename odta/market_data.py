@@ -93,10 +93,10 @@ class MarketDataError(Exception):
     """NSE could not be reached, or a file is not in the expected layout."""
 
 
-def download(path: str) -> bytes | None:
+def download(path: str, attempts: int = DOWNLOAD_ATTEMPTS) -> bytes | None:
     """Return the file, or None if NSE does not have it."""
     request = urllib.request.Request(f"{ARCHIVE}/{path}", headers={"User-Agent": "odta/0.1"})
-    for attempt in range(DOWNLOAD_ATTEMPTS):
+    for attempt in range(attempts):
         if attempt:
             time.sleep(2**attempt)
         try:

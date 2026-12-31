@@ -72,7 +72,7 @@ daily_session (SequentialAgent)
 ├── pre_market_agent (SequentialAgent)
 │   ├── diary_reader → Reads trade_diary, extracts learnings
 │   ├── market_scanner → Queries DuckDB, analyzes market regime
-│   ├── news_agent → Google Search via Gemini grounding (isolated)
+│   ├── news_agent → NSE company filings, or Google Search (`news.source`)
 │   └── watchlist_finalizer → Consolidates to 2-5 stocks
 │
 ├── market_gate (BaseAgent) → Waits for 09:15
@@ -138,7 +138,7 @@ daily_session (SequentialAgent)
 - `trader.py` - Main LlmAgent with all tools + risk callback
 - `loop_controller.py` - BaseAgent for time/P&L checks, adaptive sleep logic
 - `eod.py` - End-of-day square off and diary writing
-- `news.py` - Isolated LlmAgent for Google Search (ADK limitation: search must be in separate agent)
+- `news.py` - Isolated LlmAgent for news. `news.source` picks `nse_filings` (default, free) or `google_search` (needs a billed Gemini key, and must be in a separate agent)
 
 **odta/tools/**: Native Python tools (not MCP)
 - `sql_agent.py` - Natural language → SQL → DuckDB query execution
@@ -149,6 +149,7 @@ daily_session (SequentialAgent)
 - `decision_logger.py` - Log all agent decisions to decision_log table
 - `paper_tracker.py` - Track simulated positions in paper mode
 - `market_sentiment.py` - Sentiment analysis utilities
+- `company_news.py` - Company filings from NSE's daily files and feeds, no key. Hours it cannot see are returned in `not_covered`. Do not use Google News feeds here: their terms allow personal feed readers only
 - `live_market.py` - Live NIFTY, BANKNIFTY, India VIX, sectors and breadth from NSE's MCP server (cash market only, no key). Values older than 5 minutes are withheld. NSE's second server (daily price history) is not used: its prices are unadjusted, and `odta/market_data.py` already loads the same files
 
 **odta/risk/**: Risk management
@@ -245,6 +246,8 @@ guardrails:
   max_lots_per_order: 1
   square_off_time: "15:00"
   pre_market_start: "08:45"
+news:
+  source: "nse_filings"  # or "google_search"
 mode: "paper"  # or "live"
 ```
 

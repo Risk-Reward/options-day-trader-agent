@@ -31,7 +31,7 @@ async def main():
             raise SystemExit(str(e))
     elif config.broker.name == "indmoney":
         try:
-            indmoney_login.ensure_login()
+            indmoney_login.start_check()
         except IndmoneyError as e:
             raise SystemExit(str(e))
 

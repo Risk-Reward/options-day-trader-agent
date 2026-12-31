@@ -14,9 +14,10 @@ from datetime import datetime, timedelta
 from dotenv import load_dotenv
 
 from odta.broker.indmoney import session as ind_session
-from odta.broker.indmoney.api import generate_token, verify_login
+from odta.broker.indmoney.api import DataClient, generate_token, verify_login
+from odta.broker.indmoney.instruments import IndInstrument
 from odta.broker.indmoney.server import IndmoneyBroker
-from odta.broker.indmoney.session import IndmoneyError
+from odta.broker.indmoney.session import IndmoneyError, LoginRequired
 from odta.broker.paytm.session import PaytmError
 from odta.constants import IST
 
@@ -41,56 +42,90 @@ def ensure_login() -> None:
     """Called when the agent starts: ask for a login only if there is no working one."""
     try:
         verify_login()
-    except ind_session.LoginRequired:
+    except LoginRequired:
         if not (sys.stdin.isatty() and ind_session.setting("INDMONEY_CLIENT_ID")):
             raise
         log_in()
         verify_login()
 
 
-async def check() -> bool:
-    """Try each part of the connection. Returns True if all of them work."""
-    broker = IndmoneyBroker()
+def start_check() -> None:
+    """A refused login stops the agent. A fault at INDmoney does not: it may pass before the
+    market opens, and no order is simulated without a price."""
     try:
-        share = await broker.ltp("NSE", "RELIANCE", "")
+        ensure_login()
+    except LoginRequired:
+        raise
+    except IndmoneyError as e:
+        print(f"WARNING: INDmoney could not confirm the login, starting anyway: {e}")
+
+
+async def check() -> bool:
+    """Try each part of the connection on its own. Returns True if all of them work."""
+    broker = IndmoneyBroker()
+    client = DataClient(ind_session.load())
+    share = IndInstrument("2885", "EQUITY", "RELIANCE-EQ")
+    nifty = IndInstrument("40000001", "INDEX", "NIFTY 50")
+    works = True
+
+    async def part(name: str, step) -> None:
+        nonlocal works
+        try:
+            print(f"OK      {name}: {await step}")
+        except LoginRequired:
+            raise  # nothing else can work
+        except PaytmError as e:
+            works = False
+            print(f"FAILED  {name}: {e}")
+
+    async def price(instrument) -> str:
+        row = (await client.quotes([instrument])).get(instrument.token)
+        if row is None:
+            raise IndmoneyError("no price in the answer")
+        return str(row["last_price"])
+
+    async def candles(token: str) -> str:
+        now = datetime.now(IST)
+        start = now - timedelta(days=5)
+        rows = await client.candles(token, 1, start, now)
+        if not rows:
+            raise IndmoneyError("none in the last 5 days")
+        return f"{len(rows)}, the last from {rows[-1][0].strftime('%d %b %H:%M')}"
+
+    async def contracts() -> str:
+        await broker.connect()
         watched = broker._master.watched()
         indices = [i for i in watched if i.kind == "INDEX"]
-        print(f"Instruments: {len(watched) - len(indices)} stocks with options, "
-              f"{len(indices)} indices")
-        print(f"RELIANCE: {share['ltp']}")
-        chain = await broker.chain("RELIANCE", "", 1)
-        priced = [c for c in chain["contracts"] if c["ltp"]]
-        if not priced:
-            raise IndmoneyError("No option prices for RELIANCE.")
-        option = priced[0]
-        print(f"{option['tradingsymbol']}: {option['ltp']}, bid {option['bid']}, "
-              f"ask {option['ask']}, OI {option['oi']}, lot {option['lot_size']}")
-        nifty = next((i for i in indices if i.symbol in ("NIFTY 50", "NIFTY")), None)
-        if nifty is None:
-            raise IndmoneyError("NIFTY 50 is not in the index list.")
-        print(f"{nifty.symbol}: {(await broker.ltp('NSE', nifty.symbol, ''))['ltp']}")
+        return f"{len(watched) - len(indices)} stocks with options, {len(indices)} indices"
 
-        now = datetime.now(IST)
-        start = (now - timedelta(days=5)).strftime("%Y-%m-%d 09:15")
-        works = True
-        for name, token in (
-            ("RELIANCE", share["symboltoken"]),
-            (option["tradingsymbol"], option["symboltoken"]),
-            (nifty.symbol, nifty.token),
-        ):
-            result = await broker.candles(
-                token, "ONE_MINUTE", start, now.strftime("%Y-%m-%d %H:%M")
-            )
-            rows = result["data"]
-            works = works and bool(rows)
-            latest = f", the last from {rows[-1][0][:16].replace('T', ' ')}" if rows else ""
-            print(f"{name}: {len(rows)} one-minute candles{latest}")
-            for note in result["notes"]:
-                print(f"  {note}")
-        if now.strftime("%H:%M") < "09:16":
-            print("Check again after 09:16 to see whether today's candles arrive.")
+    option = None
+
+    async def chain() -> str:
+        nonlocal option
+        rows = (await broker.chain("RELIANCE", "", 1))["contracts"]
+        option = next((c for c in rows if c["ltp"]), None)
+        if option is None:
+            raise IndmoneyError("no option prices for RELIANCE")
+        return (f"{option['tradingsymbol']} at {option['ltp']}, bid {option['bid']}, "
+                f"ask {option['ask']}, OI {option['oi']}, lot {option['lot_size']}")
+
+    try:
+        await part("Share price, RELIANCE", price(share))
+        await part("Index price, NIFTY 50", price(nifty))
+        await part("One-minute candles, RELIANCE", candles(share.token))
+        await part("One-minute candles, NIFTY 50", candles(nifty.token))
+        await part("Contract list", contracts())
+        if broker._master is None:
+            print("SKIPPED Option prices and candles: they need the contract list")
+        else:
+            await part("Option prices", chain())
+            if option:
+                await part("One-minute candles, option", candles(option["symboltoken"]))
+        if datetime.now(IST).strftime("%H:%M") < "09:16":
+            print("\nCheck again after 09:16 to see whether today's candles arrive.")
         return works
     finally:
+        await client.close()
         await broker.close()
 
 
@@ -102,7 +137,12 @@ def main() -> int:
     try:
         if not args.check:
             log_in()
-        verify_login()
+        try:
+            verify_login()
+        except LoginRequired:
+            raise
+        except IndmoneyError as e:
+            print(f"WARNING: the login could not be confirmed: {e}\n")
         return 0 if asyncio.run(check()) else 1
     except PaytmError as e:
         print(f"\n{e}")

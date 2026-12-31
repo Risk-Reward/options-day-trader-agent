@@ -73,4 +73,8 @@ Index only, April 2015 to 21 May 2021, average move per trade before costs:
 - Because Pritam asked for the pair, the signals show `pair_windows` as `entry_exit_pair`, marked `tradable: false`.
   The live code gave the same 371 pairs as the test code on every second day.
 
+- The live 5-day and monthly levels include the official close, in the candle that starts at 15:30. The table above
+  does not. A second run with that candle (`--closing`) gave the same averages: in the test data it widens the
+  range of only 2 of 1,254 days.
+
 Script: `strategy-ideas/entry_exit_pair.py` in the project files.

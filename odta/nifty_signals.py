@@ -130,10 +130,12 @@ class NiftySignals:
         self._token = index["symboltoken"]
         end = now.replace(hour=15, minute=30) - timedelta(days=1)
         recent = now.replace(hour=9, minute=15) - timedelta(days=HISTORY_DAYS)
-        bars = rules.full_sessions(await self._candles("NSE", self._token, recent, end))
+        found = await self._candles("NSE", self._token, recent, end)
+        bars = rules.full_sessions(rules.session_bars(found))
         if bars.empty:
             raise BrokerError("No NIFTY 50 candles for the previous days")
-        self._windows = rules.window_levels(await self._older_and(bars, recent, now))
+        with_close = found[found.index.normalize().isin(bars.index.normalize())]
+        self._windows = rules.window_levels(await self._older_and(with_close, recent, now))
         self._history = bars
 
     async def _older_and(self, bars, start: datetime, now: datetime) -> pd.DataFrame:
@@ -163,7 +165,7 @@ class NiftySignals:
     async def _check_market(self, now: datetime, minute: int) -> dict:
         opened = now.replace(hour=9, minute=15, second=0, microsecond=0)
         today = await self._candles("NSE", self._token, opened, now)
-        today = today[today.index <= now]
+        today = rules.session_bars(today[today.index <= now])
         history = self._history
         last_day = history[history.index.date == history.index[-1].date()]
         levels = {

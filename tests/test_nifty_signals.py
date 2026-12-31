@@ -58,6 +58,7 @@ def dip_and_recovery() -> list:
 class Broker:
     def __init__(self, today):
         self.today = minutes(TODAY, today)
+        self.history = history()
         self.option_price = 100.0
         self.expiry = "2026-02-17"
         self.fail = False
@@ -73,7 +74,7 @@ class Broker:
         return [{"tradingsymbol": searchscrip, "symboltoken": f"T{searchscrip}", "lot_size": 65}]
 
     def get_candle_data(self, exchange, symboltoken, interval, fromdate, todate):
-        rows = history() + self.today
+        rows = self.history + self.today
         if exchange == "NFO":
             rows = minutes(TODAY, [self.option_price] * len(self.today))
         return [r for r in rows if fromdate <= r[0][:16].replace("T", " ") <= todate]
@@ -243,6 +244,27 @@ def test_window_levels_match_the_chart():
     assert (levels["low_3m"], levels["high_3m"]) == (22200, 26150)
     short = rules.window_levels(rules.minute_bars(rows[-8:]))
     assert short["high_1m"] is None and short["low_5d"] is None
+
+
+def test_the_official_close_counts_for_the_levels_only(folder, set_clock):
+    """Seen on 30 Nov 2026: the day's high was the closing price, in the candle of 15:30."""
+    set_clock(9, 20)
+    old = history()
+    last_day = old[-1][0][:10]
+    close = [f"{last_day}T15:30:00+05:30", 24500.0, 24500.0, 24500.0, 24500.0, 0]
+
+    def load(rows):
+        broker = Broker([24000] * 5)
+        broker.history = rows
+        signals = NiftySignals(broker.call)
+        state = asyncio.run(signals.check())
+        return state, signals._history
+
+    before, plain = load(old)
+    after, bars = load([*old, close])
+    assert before["high_5d"] < 24500 and after["high_5d"] == 24500
+    assert after["previous_high"] == before["previous_high"]
+    assert bars.equals(plain)
 
 
 # --- the agents ---------------------------------------------------------------------------

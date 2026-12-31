@@ -8,12 +8,12 @@
 :root {
   color-scheme: light dark;
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --muted: #666666; --grid: #e7e7e7;
-  --up: #b0b0b0; --down: #666666; --stop: #dc3c3d; --fake: #6a4ce2; --good: #006c10;
+  --up: #26a69a; --down: #ef5350; --stop: #dc3c3d; --fake: #6a4ce2; --good: #006c10;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --muted: #9c9c9c; --grid: #303030;
-    --up: #8a8a8a; --down: #d0d0d0; --stop: #eb6263; --fake: #9887ef; --good: #53c556;
+    --up: #26a69a; --down: #ef5350; --stop: #eb6263; --fake: #9887ef; --good: #53c556;
   }
 }
 * { box-sizing: border-box; }
@@ -33,10 +33,7 @@ p { margin: 0; } .muted { color: var(--muted); }
 button { font: inherit; min-height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--grid);
   background: var(--surface); color: var(--ink); cursor: pointer; }
 button[aria-pressed=true] { border-color: var(--ink); font-weight: 600; }
-svg { display: block; width: 100%; margin-top: 8px; touch-action: pan-y; }
-svg text { fill: var(--muted); font-size: 11px; } svg text.strong { fill: var(--ink); font-weight: 600; }
-svg text.halo { fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.chart { height: 440px; margin-top: 6px; } @media (max-width: 560px) { .chart { height: 340px; } }
 .readout { min-height: 20px; font-size: 12px; font-variant-numeric: tabular-nums; margin-top: 6px; }
 summary { cursor: pointer; min-height: 28px; } .scroll { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -45,11 +42,12 @@ td, th { text-align: left; padding: 4px 14px 4px 0; border-top: 1px solid var(--
 </head>
 <body>
 <main id="main"><p class="muted">Loading…</p></main>
+<script src="/lightweight-charts.js"></script>
 <script>
 "use strict";
 const SAVED = /*DATA*/null;
-const OPEN = 555, CLOSE = 930, SVG = "http://www.w3.org/2000/svg";
-let data = SAVED, view = "day", failed = false;
+const OPEN = 555;
+let data = SAVED, view = 5, failed = false;
 const expanded = new Set(), notified = new Set();
 
 // A pop-up needs permission, and browsers offer it only on this computer, not over Wi-Fi.
@@ -74,13 +72,6 @@ function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) k in node ? node[k] = v : node.setAttribute(k, v);
   node.append(...children.filter(c => c != null));
-  return node;
-}
-function draw(parent, tag, attrs, text) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  if (text != null) node.textContent = text;
-  parent.append(node);
   return node;
 }
 
@@ -115,128 +106,76 @@ function nearestLevels(candles) {
   return found;
 }
 
-function ticks(lo, hi) {
-  const raw = (hi - lo) / 4, unit = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map(k => k * unit).find(s => s >= raw);
-  const out = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) out.push(v);
-  return { out, digits: Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step / unit === 2.5 ? 1 : 0)) };
-}
+// One chart per card, kept between updates so that zoom and scroll are not lost.
+const charts = new Map();
+let dragging = false;
+addEventListener("pointerup", () => { dragging = false; });
+addEventListener("pointercancel", () => { dragging = false; });
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// The library shows times in UTC, so Indian clock times are passed as if they were UTC.
+const stamp = m => Date.parse(`${data.date}T00:00:00Z`) / 1000 + m * 60;
 
-/* spec: candles, endAt, levels [{name, value, color, dash}], steps [{points, color, dash}],
-   marks [{m, v, shape, color, label, below}], fakes, band [from, to] */
-function chart(spec, width, name) {
-  const size = view === "day" ? 5 : 1;
-  const to = view === "day" ? CLOSE : Math.min(CLOSE, Math.max(OPEN + 60, spec.endAt + 3));
-  const from = view === "day" ? OPEN : to - 63;
-  const bars = grouped(spec.candles, size).filter(b => b.m + size > from && b.m < to);
-  const box = el("div");
-  const height = width < 560 ? 260 : 320, left = 50, right = 92, top = 16, bottom = 24;
-  const values = [...bars.flatMap(b => [b.h, b.l]), ...spec.levels.map(l => l.value),
-    ...spec.marks.map(k => k.v), ...spec.steps.flatMap(s => s.points.map(p => p.v))].filter(v => v != null);
-  if (!values.length) return el("p", { className: "muted" }, "No candles recorded yet.");
-  let lo = Math.min(...values), hi = Math.max(...values);
-  // Yesterday's levels are drawn only where they do not squash today's candles
-  const reach = (hi - lo) * 0.6;
-  const zones = (spec.zones || []).filter(z => !z.optional || (z.value > lo - reach && z.value < hi + reach));
-  for (const z of zones) { lo = Math.min(lo, z.value); hi = Math.max(hi, z.value); }
-  const pad = (hi - lo || hi * 0.01 || 1) * 0.12; lo -= pad; hi += pad;
-  const x = m => left + (m - from) / (to - from) * (width - left - right);
-  const y = v => top + (hi - v) / (hi - lo) * (height - top - bottom);
-  const inside = m => m >= from && m <= to, edge = width - right;
-  const svg = draw(box, "svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": name });
-
-  if (spec.band) {
-    const a = Math.max(from, spec.band[0]), b = Math.min(to, spec.band[1]);
-    if (b > a) draw(svg, "rect", { x: x(a), y: top, width: x(b) - x(a), height: height - top - bottom, fill: "var(--ink)", opacity: 0.05 });
-  }
-  const grid = ticks(lo, hi);
-  for (const v of grid.out) {
-    draw(svg, "line", { x1: left, x2: edge, y1: y(v), y2: y(v), stroke: "var(--grid)" });
-    draw(svg, "text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, v.toLocaleString("en-IN", { minimumFractionDigits: grid.digits, maximumFractionDigits: grid.digits }));
-  }
-  const every = view === "day" ? (width < 560 ? 120 : 60) : 15;
-  for (let m = Math.ceil(from / every) * every; m <= to; m += every)
-    draw(svg, "text", { x: x(m), y: height - 6, "text-anchor": "middle" }, clock(m));
-
-  const slot = x(from + size) - x(from), body = Math.max(1.5, Math.min(12, slot - 2));
-  for (const b of bars) {
-    const color = b.c >= b.o ? "var(--up)" : "var(--down)", mid = x(b.m + size / 2), opacity = b.ok ? 1 : 0.4;
-    draw(svg, "line", { x1: mid, x2: mid, y1: y(b.h), y2: y(b.l), stroke: color, "stroke-width": 1.2, opacity });
-    draw(svg, "rect", { x: mid - body / 2, width: body, y: y(Math.max(b.o, b.c)), height: Math.max(1.5, Math.abs(y(b.o) - y(b.c))), fill: color, opacity });
-  }
-  for (const z of zones) {
-    draw(svg, "line", { x1: x(Math.max(from, z.start)), x2: edge, y1: y(z.value), y2: y(z.value), stroke: "var(--muted)", "stroke-width": 1.5, "stroke-dasharray": z.optional ? "1 4" : "6 4" });
-    draw(svg, "text", { x: edge - 2, y: y(z.value) + (z.above ? -4 : 13), "text-anchor": "end", class: "halo" }, z.name);
-  }
-  // Stop and target move in steps, at the time they were changed
-  for (const s of spec.steps) {
-    let path = "";
-    s.points.forEach((p, i) => {
-      if (p.v == null) return;
-      const a = Math.max(from, p.m), b = Math.min(to, i + 1 < s.points.length ? s.points[i + 1].m : s.end);
-      if (b >= a) path += `${path && i && s.points[i - 1].v != null ? "L" : "M"}${x(a)},${y(p.v)}L${x(b)},${y(p.v)}`;
+/* spec: candles, lines [{name, value, color, dash}], stops [{minute, stop}], end,
+   marks [{m, text, shape, color, below}] */
+function chart(spec, id, name) {
+  if (!window.LightweightCharts) return el("p", { className: "bad" }, "The chart library did not load. Restart the agent.");
+  const L = LightweightCharts;
+  const bars = grouped(spec.candles, view);
+  if (!bars.length) return el("p", { className: "muted" }, "No candles yet.");
+  let c = charts.get(id);
+  if (!c) {
+    const holder = el("div", { className: "chart" }), readout = el("p", { className: "readout muted" });
+    holder.setAttribute("role", "img"); holder.setAttribute("aria-label", name);
+    holder.addEventListener("pointerdown", () => { dragging = true; });
+    const api = L.createChart(holder, {
+      autoSize: true,
+      timeScale: { timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      handleScroll: { vertTouchDrag: false },
+      crosshair: { mode: L.CrosshairMode.Normal },
     });
-    if (path) draw(svg, "path", { d: path, fill: "none", stroke: s.color, "stroke-width": 1.8, "stroke-dasharray": s.dash || "none" });
+    c = { api, box: el("div", {}, readout, holder), readout, lines: [], reach: [] };
+    c.candles = api.addSeries(L.CandlestickSeries, {
+      autoscaleInfoProvider: original => {
+        const info = original();
+        if (info && info.priceRange) for (const v of c.reach) {
+          info.priceRange.minValue = Math.min(info.priceRange.minValue, v);
+          info.priceRange.maxValue = Math.max(info.priceRange.maxValue, v);
+        }
+        return info;
+      },
+    });
+    c.stops = api.addSeries(L.LineSeries, { lineType: L.LineType.WithSteps, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+    c.marks = L.createSeriesMarkers(c.candles, []);
+    const read = b => { readout.textContent = b ? `${clock(b.m)}  O ${price(b.o)}  H ${price(b.h)}  L ${price(b.l)}  C ${price(b.c)}${b.ok ? "" : "  (some trades missing)"}` : ""; };
+    c.read = read;
+    api.subscribeCrosshairMove(e => read(c.bars.find(b => stamp(b.m) === e.time) || c.bars[c.bars.length - 1]));
+    charts.set(id, c);
   }
-  // Names at the right edge, moved apart where they would overlap
-  const names = [...spec.levels, ...zones.map(z => ({ name: "", value: z.value, color: "var(--muted)" }))].map(l => ({ ...l, at: y(l.value) })).sort((a, b) => a.at - b.at);
-  names.forEach((n, i) => { n.text = i ? Math.max(n.at, names[i - 1].text + 14) : n.at; });
-  const over = names.length ? names[names.length - 1].text - (height - bottom) : 0;
-  if (over > 0) for (let i = names.length - 1, limit = height - bottom; i >= 0; i--, limit -= 14) names[i].text = Math.min(names[i].text, limit);
-  for (const n of names) {
-    if (n.line) draw(svg, "line", { x1: x(Math.max(from, Math.min(to, n.start))), x2: edge, y1: n.at, y2: n.at, stroke: n.color, "stroke-width": 1.2, "stroke-dasharray": n.dash || "none" });
-    draw(svg, "line", { x1: edge + 1, x2: edge + 9, y1: n.at, y2: n.text, stroke: n.color, "stroke-width": 1.5 });
-    draw(svg, "text", { x: edge + 12, y: n.text + 4, class: "strong" }, `${n.name} ${price(n.value)}`.trim());
-  }
-  for (const f of spec.fakes || []) {
-    if (!inside(f.extreme_minute)) continue;
-    const low = f.side === "support", a = x(Math.max(from, f.level_minute + 2.5)), b = x(Math.min(to, f.confirmed_minute));
-    draw(svg, "line", { x1: a, x2: b, y1: y(f.level), y2: y(f.level), stroke: "var(--fake)", "stroke-width": 1.5 });
-    const cx = x(f.extreme_minute + 2.5), cy = y(f.extreme) + (low ? 10 : -10);
-    draw(svg, "path", { d: `M${cx},${cy - 5}l5,5l-5,5l-5,-5z`, fill: "var(--fake)", stroke: "var(--surface)", "stroke-width": 1.5 });
-    draw(svg, "text", { x: Math.max(24, Math.min(edge - 24, cx)), y: cy + (low ? 17 : -9), "text-anchor": "middle", class: "strong" }, low ? "Fake low" : "Fake high");
-  }
-  for (const k of spec.marks) {
-    if (!inside(k.m)) continue;
-    const cx = x(k.m), cy = y(k.v);
-    const d = k.shape === "entry" ? `M${cx},${cy - 7}l7,12h-14z` : `M${cx - 6},${cy - 6}h12v12h-12z`;
-    draw(svg, "path", { d, fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 2 });
-    draw(svg, "text", { x: Math.max(20, Math.min(edge - 20, cx)), y: k.shape === "entry" ? cy + 19 : cy - 11, "text-anchor": "middle", class: "strong" }, k.label);
-  }
-
-  const readout = el("p", { className: "readout muted" }, "Touch or point at the chart to read a candle.");
-  const cross = draw(svg, "line", { y1: top, y2: height - bottom, stroke: "var(--muted)", visibility: "hidden" });
-  const show = i => {
-    const b = bars[i]; if (!b) return;
-    const at = x(b.m + size / 2);
-    cross.setAttribute("x1", at); cross.setAttribute("x2", at); cross.setAttribute("visibility", "visible");
-    readout.textContent = `${clock(b.m)}  Open ${price(b.o)}  High ${price(b.h)}  Low ${price(b.l)}  Close ${price(b.c)}${b.ok ? "" : "  (some trades missing)"}`;
-  };
-  svg.addEventListener("pointermove", e => {
-    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) * width / r.width;
-    let best = 0;
-    bars.forEach((b, i) => { if (Math.abs(x(b.m + size / 2) - px) < Math.abs(x(bars[best].m + size / 2) - px)) best = i; });
-    show(best);
+  c.bars = bars; c.reach = spec.reach || [];
+  c.api.applyOptions({
+    layout: { background: { color: css("--surface") }, textColor: css("--muted"), attributionLogo: true },
+    grid: { vertLines: { color: css("--grid") }, horzLines: { color: css("--grid") } },
+    rightPriceScale: { borderColor: css("--grid") },
   });
-  svg.tabIndex = 0;
-  let focus = bars.length - 1;
-  svg.addEventListener("keydown", e => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    focus = Math.max(0, Math.min(bars.length - 1, focus + (e.key === "ArrowLeft" ? -1 : 1)));
-    show(focus);
-  });
-  box.append(readout);
-  return box;
+  c.api.timeScale().applyOptions({ borderColor: css("--grid") });
+  c.candles.applyOptions({ upColor: css("--up"), wickUpColor: css("--up"), borderUpColor: css("--up"), downColor: css("--down"), wickDownColor: css("--down"), borderDownColor: css("--down") });
+  c.candles.setData(bars.map(b => ({ time: stamp(b.m), open: b.o, high: b.h, low: b.l, close: b.c })));
+  // Marks and stops sit on the candle that was forming at that moment
+  const snap = m => { let at = bars[0].m; for (const b of bars) if (b.m <= m) at = b.m; return stamp(at); };
+  const steps = new Map();
+  for (const s of spec.stops || []) steps.set(snap(s.minute), s.stop);
+  if (steps.size) steps.set(snap(spec.end), spec.stops[spec.stops.length - 1].stop);
+  c.stops.applyOptions({ color: css("--stop") });
+  c.stops.setData([...steps].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time, value })));
+  c.marks.setMarkers(spec.marks.map(k => ({ time: snap(k.m), position: k.below ? "belowBar" : "aboveBar", shape: k.shape, color: css(k.color), text: k.text }))
+    .sort((a, b) => a.time - b.time));
+  c.lines.forEach(line => c.candles.removePriceLine(line));
+  c.lines = spec.lines.map(l => c.candles.createPriceLine({ price: l.value, color: css(l.color), title: l.name, lineWidth: 1, axisLabelVisible: true, lineStyle: l.dash ? L.LineStyle.Dashed : l.dots ? L.LineStyle.Dotted : L.LineStyle.Solid }));
+  c.read(bars[bars.length - 1]);
+  if (c.view !== view) { c.view = view; requestAnimationFrame(() => c.api.timeScale().fitContent()); }
+  return c.box;
 }
 
-function legend(items) {
-  return el("div", { className: "legend" }, ...items.map(([color, label]) => {
-    const swatch = el("span"); swatch.style.cssText = `display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:${color}`;
-    return el("span", {}, swatch, label);
-  }));
-}
 function table(id, title, head, rows) {
   const box = el("details", { open: expanded.has(id) }, el("summary", { className: "muted" }, title),
     el("div", { className: "scroll" }, el("table", {},
@@ -246,18 +185,14 @@ function table(id, title, head, rows) {
   return box;
 }
 
-function tradeCard(t, width) {
+function tradeCard(t) {
   const open = t.exit == null, end = open ? data.now : t.exit_minute, stop = t.stops[t.stops.length - 1];
-  const steps = [
-    { points: t.stops.map(s => ({ m: s.minute, v: s.stop })), end, color: "var(--stop)" },
-    { points: t.stops.map(s => ({ m: s.minute, v: s.target })), end, color: "var(--muted)", dash: "6 4" }];
-  const levels = [{ name: "Entry", value: t.entry, color: "var(--ink)", line: true, start: t.entry_minute, dash: "2 3" }];
-  if (stop) levels.push({ name: "Stop", value: stop.stop, color: "var(--stop)" });
-  if (stop && stop.target != null) levels.push({ name: "Target", value: stop.target, color: "var(--muted)" });
-  if (open && t.last != null) levels.push({ name: "Now", value: t.last, color: "var(--ink)" });
-  if (!open) levels.push({ name: "Exit", value: t.exit, color: "var(--ink)" });
-  const marks = [{ m: t.entry_minute, v: t.entry, shape: "entry", label: "Entry" }];
-  if (!open) marks.push({ m: t.exit_minute, v: t.exit, shape: "exit", label: "Exit" });
+  const lines = [{ name: "Entry", value: t.entry, color: "--ink", dots: true }];
+  if (stop) lines.push({ name: "Stop-loss", value: stop.stop, color: "--stop" });
+  if (stop && stop.target != null) lines.push({ name: "Target", value: stop.target, color: "--good", dash: true });
+  if (!open) lines.push({ name: "Exit", value: t.exit, color: "--ink", dots: true });
+  const marks = [{ m: t.entry_minute, shape: "arrowUp", text: "Entry", color: "--ink", below: true }];
+  if (!open) marks.push({ m: t.exit_minute, shape: "arrowDown", text: "Exit", color: "--ink" });
 
   const exitName = t.exit_reason === "stop_loss" ? "Exit at stop" : "Exit";
   const status = !open ? (t.exit_reason === "stop_loss" ? "Closed at stop" : "Closed") : t.stop_hit ? "Stop level reached, still open" : stop ? "Open" : "Open, no stop set";
@@ -268,39 +203,38 @@ function tradeCard(t, width) {
     el("div", { className: "row" }, el("h2", {}, t.option),
       el("span", {}, el("span", { className: open && (t.stop_hit || !stop) ? "bad" : "muted" }, status), `  ${rupees(t.pnl)}`)),
     el("p", { className: "muted" }, `Bought ${t.quantity} shares (option premium in Rs)`),
-    chart({ candles: t.candles, endAt: end, levels, steps, marks }, width, `Price of ${t.option} with entry, stop and exit`),
-    legend([["var(--up)", "Close above open"], ["var(--down)", "Close below open"], ["var(--stop)", "Stop-loss"]]),
+    chart({ candles: t.candles, end, lines, stops: t.stops, marks, reach: lines.map(l => l.value) }, `t${t.id}`, `Price of ${t.option} with entry, stop-loss and exit`),
     table(`t${t.id}`, "Entry, stop and exit as a table", ["Time", "Event", "Premium"], rows));
 }
 
-function marketCard(m, width) {
-  const last = m.candles[m.candles.length - 1], trades = data.trades.filter(t => t.symbol === m.symbol), t = trades[0];
+function marketCard(m) {
+  const trades = data.trades.filter(t => t.market === m.symbol);
   const { support, resistance } = nearestLevels(m.candles), yesterday = m.previous_day;
   // The stored day can be older than yesterday, so it is always named by its date
   const day = yesterday && new Date(`${yesterday.date}T00:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const zones = [];
-  if (support) zones.push({ name: "Support", value: support.value, start: support.minute });
-  if (resistance) zones.push({ name: "Resistance", value: resistance.value, start: resistance.minute, above: true });
-  if (yesterday) zones.push({ name: `Low of ${day}`, value: yesterday.low, start: OPEN, optional: true },
-    { name: `High of ${day}`, value: yesterday.high, start: OPEN, optional: true, above: true });
+  const lines = [];
+  if (resistance) lines.push({ name: "Resistance", value: resistance.value, color: "--ink", dash: true });
+  if (support) lines.push({ name: "Support", value: support.value, color: "--ink", dash: true });
+  if (yesterday) lines.push({ name: `High of ${day}`, value: yesterday.high, color: "--muted", dots: true }, { name: `Low of ${day}`, value: yesterday.low, color: "--muted", dots: true });
+  const marks = m.fake_moves.map(f => ({ m: f.extreme_minute, shape: "circle", color: "--fake", below: f.side === "support", text: f.side === "support" ? "Fake low" : "Fake high" }));
+  for (const t of trades) {
+    const contract = t.option.slice(t.symbol.length + 7);  // after the stock and a date such as 27JAN27
+    marks.push({ m: t.entry_minute, shape: "arrowUp", color: "--ink", below: true, text: `Buy ${contract}` });
+    if (t.exit != null) marks.push({ m: t.exit_minute, shape: "arrowDown", color: "--ink", text: `Sell ${contract}` });
+  }
   const levelRows = [...(resistance ? [["Resistance", price(resistance.value), `High at ${clock(resistance.minute)}`]] : []),
     ...(support ? [["Support", price(support.value), `Low at ${clock(support.minute)}`]] : []),
     ...(yesterday ? [[`High of ${day}`, price(yesterday.high), "Previous trading day"], [`Low of ${day}`, price(yesterday.low), "Previous trading day"]] : [])];
   const missing = [...(support ? [] : ["support"]), ...(resistance ? [] : ["resistance"])];
   const isIndex = m.symbol.startsWith("NIFTY ");
-  const spec = { zones, candles: m.candles, endAt: last ? last[0] + 1 : data.now, steps: [], marks: [], fakes: m.fake_moves,
-    levels: last ? [{ name: "Now", value: last[4], color: "var(--ink)" }] : [],
-    band: t && [t.entry_minute, t.exit_minute == null ? data.now : t.exit_minute] };
   return el("section", { className: "card" },
     el("div", { className: "row" }, el("h2", {}, m.symbol),
       el("span", { className: "muted" }, `${m.fake_moves.length} likely fake ${m.fake_moves.length === 1 ? "move" : "moves"}`)),
-    isIndex ? el("p", { className: "muted" }, "Levels and warnings only. The agent trades stock options, so no entry, stop or exit appears here.") : null,
+    isIndex && !data.index_options ? el("p", { className: "muted" }, "Levels and warnings only. The agent does not trade index options yet.") : null,
     missing.length ? el("p", { className: "muted" }, data.now < OPEN + 30 && missing.length === 2
       ? "Support and resistance appear from about 09:40, once enough candles have closed."
       : `No ${missing.join(" or ")} from today's candles near the current price.`) : null,
-    chart(spec, width, `Price of ${m.symbol} with support, resistance and likely fake moves`),
-    legend([["var(--up)", "Close above open"], ["var(--down)", "Close below open"], ["var(--fake)", "Fake move and the level it broke"],
-      ...(t ? [["var(--grid)", trades.length > 1 ? "Latest trade was open" : "Trade was open"]] : [])]),
+    chart({ candles: m.candles, lines, marks }, `m${m.symbol}`, `Price of ${m.symbol} with support, resistance, trades and likely fake moves`),
     levelRows.length ? table(`l${m.symbol}`, "Support and resistance as a table", ["Level", "Price", "From"], levelRows) : null,
     m.fake_moves.length ? table(`m${m.symbol}`, "Fake moves as a table", ["Known at", "Type", "Level", "Went to"],
       m.fake_moves.map(f => [clock(f.confirmed_minute), f.side === "support" ? "Fake low" : "Fake high", price(f.level), price(f.extreme)])) : null);
@@ -308,8 +242,7 @@ function marketCard(m, width) {
 
 function render() {
   const main = document.getElementById("main");
-  if (!data) return;
-  const width = Math.max(300, Math.min(1040, main.clientWidth) - 30);
+  if (!data || dragging) return;
   const opened = data.trades.filter(t => t.exit == null).length;
   const age = Date.now() / 1000 - data.updated_epoch, late = !data.saved && (failed || age > 60);
   const alerts = [
@@ -326,16 +259,16 @@ function render() {
   main.replaceChildren(
     el("header", { className: "row" }, el("div", {}, el("h1", {}, "Paper trades"),
       el("p", { className: "muted" }, `${data.simulated ? "SIMULATED PRICES. " : ""}${data.date}, ${data.saved ? "saved" : "updated"} ${data.updated} IST`)),
-      el("div", { className: "switch" }, pick("day", "Whole day, 5 min"), pick("hour", "Last hour, 1 min"), ask)),
+      el("div", { className: "switch" }, pick(1, "1 min"), pick(5, "5 min"), pick(15, "15 min"), ask)),
     ...(fakes.length ? [el("section", { className: "card fake", role: "alert" }, el("h2", {}, "⚠ Likely fake move"),
       ...fakes.map(a => el("p", {}, a.text)))] : []),
     el("div", { className: "tiles" }, tile("P&L before charges", rupees(data.pnl)),
       tile("Daily loss limit", rupees(-data.max_daily_loss)), tile("Open trades", String(opened))),
     ...(alerts.length ? [el("section", { className: "card alert", role: "status" }, ...alerts.map(a => el("p", {}, a)))] : []),
-    ...(data.trades.length ? data.trades.map(t => tradeCard(t, width)) : [el("p", { className: "card muted" }, "No trades yet today.")]),
-    ...[...data.markets].sort((a, b) => data.trades.some(t => t.symbol === b.symbol) - data.trades.some(t => t.symbol === a.symbol)).map(m => marketCard(m, width)),
+    ...data.markets.map(m => marketCard(m)),
+    ...(data.trades.length ? data.trades.map(t => tradeCard(t)) : [el("p", { className: "card muted" }, "No trades yet today.")]),
     el("p", { className: "muted" }, "Support is the nearest low of today below the price that has two higher lows on each side (5-minute candles) and that no later candle has closed below. Resistance is the mirror case. Both use closed candles only."),
-    el("p", { className: "muted" }, "A fake low is a dip of 0.1 to 1 average 5-minute candles below the last support that closes back above it within 15 minutes. A fake high is the mirror case. Marks appear after the candle that recovers has closed. On past prices, the recovery carried on over the next 30 minutes in only 50% to 52% of cases, so do not trade on these marks alone. Faded candles have some trades missing."));
+    el("p", { className: "muted" }, "A fake low is a dip of 0.1 to 1 average 5-minute candles below the last support that closes back above it within 15 minutes. A fake high is the mirror case. Marks appear after the candle that recovers has closed. On past prices, the recovery carried on over the next 30 minutes in only 50% to 52% of cases, so do not trade on these marks alone. The chart is TradingView Lightweight Charts, with the prices of the agent's broker."));
 }
 
 async function refresh() {
@@ -348,7 +281,7 @@ async function refresh() {
   render();
 }
 render();
-addEventListener("resize", render);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 if (!SAVED) { refresh(); setInterval(refresh, 5000); }
 </script>
 </body>

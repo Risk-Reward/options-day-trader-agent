@@ -24,7 +24,7 @@ VIEWS = (("5", 1), ("15", 5))  # candle minutes, days shown
 CHECK_SECONDS = 15
 STALE = timedelta(minutes=2)
 PLAN_KEPT = timedelta(minutes=6)
-NO_PLAN = {"pairs": [], "waiting": [], "note": "For the plan, set one chart to 1 or 5 minutes"}
+NO_PLAN = {"pairs": [], "waiting": [], "note": "Plan: needs a chart on 5 minutes with all candles of today"}
 SCRIPT = Path(__file__).with_name("indmoney_chart.js")
 
 
@@ -60,7 +60,8 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
 
 
 def todays_plan(candles: dict | None) -> dict | None:
-    """The paper entries and exits, from the candles of a chart. None if its candles don't fit."""
+    """The paper entries and exits, from the candles of a chart. None if its candles don't fit
+    or are still loading: then the last plan stays for some minutes."""
     if not candles:
         return None
     days = five_minute_candles(candles["rows"], candles["size"], candles["as_of"])

@@ -69,7 +69,19 @@ async (input) => {
 
   // The person may have picked another candle size. The swing rule needs 5 minutes, so use the chart as it is
   // only for the last price, and today's swings only on the 5-minute chart.
-  const rows = await candles(), lastCandle = rows[rows.length - 1], price = lastCandle.c;
+  // After a refresh or a new candle size, the page first has only a part of the candles. Then the marks
+  // stay as they are. After three such rounds the chart just doesn't go back that far, so go on.
+  const whole = part => {
+    const own = part.filter(r => day(r.t) === today);
+    return part.length > own.length && (!own.length || clock(own[0].t) === '09:15');
+  };
+  let rows = await candles();
+  if (['1', '3', '5', '15', '30', '60'].includes(chart.resolution())) {
+    for (let i = 0; i < 3 && !whole(rows); i++) { await wait(input.settle); rows = await candles(); }
+    s.partial = whole(rows) ? 0 : (s.partial || 0) + 1;
+    if (!rows.length || (s.partial && s.partial <= 3)) return {waiting: 'The chart is loading its candles'};
+  }
+  const lastCandle = rows[rows.length - 1], price = lastCandle.c;
   const mine = rows.filter(r => day(r.t) === today);
   const levels = [...s.levels];
   if (mine.length) {

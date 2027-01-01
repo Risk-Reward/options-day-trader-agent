@@ -138,12 +138,18 @@ def _close(pair: Pair, candles, i: int) -> None:
         pair.exit_minute = int(minute)
 
 
-def plan(days: dict[str, np.ndarray], today: str, windows: list[tuple[float, float]]) -> dict:
-    """Today's pairs so far, and what the next one waits for."""
+def plan(days: dict[str, np.ndarray], today: str, windows: list[tuple[float, float]]) -> dict | None:
+    """Today's pairs so far, and what the next one waits for. None if candles are missing."""
     before = [day for day in sorted(days) if day < today]
-    if today not in days or not before or len(days[before[-1]]) < RANGE_BARS:
-        return {"pairs": [], "waiting": [], "note": "Plan needs more candles"}
+    if today not in days or not before:
+        return None
     previous = days[before[-1]]
+    # A gap would move swings and ranges, and so invent or lose a pair
+    for end, first in ((previous[-20:, 0], rules.CLOSE - 95), (days[today][:, 0], rules.OPEN + 5)):
+        if end[0] != first or (np.diff(end) != 5).any():
+            return None
+    if previous[-1, 0] != rules.CLOSE:
+        return None
     whole = previous[0, 0] == rules.OPEN + 5
     yesterday = (previous[:, 3].min(), previous[:, 2].max()) if whole else None
     old = previous[-20:]

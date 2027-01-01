@@ -24,7 +24,7 @@ const minutes = (size, n) => days.slice(-n).flatMap(d => {
 });
 let res = '1', shapes = {}, next = 1; window.removed = []; window.studies = [{id: 'v1', name: 'Volume'}, {id: 'v2', name: 'Volume'}]; window.resets = 0;
 const chart = {resolution: () => res, setResolution: (r, f) => { res = r; setTimeout(f, 5); },
-  exportData: async () => ({data: res === '1D' ? daily : minutes(+res, 6)}),
+  exportData: async () => ({data: res === '1D' ? daily : minutes(+res, 6).slice(-(window.loaded || 9999))}),
   createShape: async (p, o) => { const id = 's' + next++; shapes[id] = {...p, ...o}; return id; },
   getAllShapes: () => Object.keys(shapes).map(id => ({id})),
   getAllStudies: () => window.studies,
@@ -238,3 +238,13 @@ def test_status_box_follows_the_chart_when_the_page_scrolls(run, page):
     gap = page.evaluate("document.querySelector('iframe').getBoundingClientRect().bottom"
                         " - document.getElementById('odta-status').getBoundingClientRect().top")
     assert abs(gap - 36) < 1
+
+
+def test_marks_stay_while_the_chart_has_only_some_candles(run, page):
+    run(ENTER)
+    before = texts(page)
+    page.evaluate("window.loaded = 4")
+    assert "waiting" in run(ENTER) and texts(page) == before
+    assert [("waiting" in run(ENTER)) for _ in range(3)] == [True, True, False]
+    page.evaluate("window.loaded = 0")
+    assert "waiting" not in run(ENTER)

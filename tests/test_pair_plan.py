@@ -62,7 +62,17 @@ def test_waiting_plan_has_every_part():
 
 
 def test_no_plan_without_enough_candles():
-    assert plan({"2027-01-01": today(FLAT)}, "2027-01-01", WINDOWS)["waiting"] == []
+    assert plan({"2027-01-01": today(FLAT)}, "2027-01-01", WINDOWS) is None
+    old = np.array(OLD, dtype=float)
+    assert plan({"2026-12-31": old[40:], "2027-01-01": today(FLAT)}, "2027-01-01", WINDOWS)
+    assert plan({"2026-12-31": old[60:], "2027-01-01": today(FLAT)}, "2027-01-01", WINDOWS) is None
+
+
+def test_missing_candle_today_gives_no_plan():
+    days = {"2026-12-31": np.array(OLD, dtype=float), "2027-01-01": today(*[FLAT] * 6)}
+    assert plan(days, "2027-01-01", WINDOWS)
+    for part in (days["2027-01-01"][1:], np.delete(days["2027-01-01"], 3, axis=0)):
+        assert plan(days | {"2027-01-01": part}, "2027-01-01", WINDOWS) is None
 
 
 def test_minutes_become_closed_candles_only():

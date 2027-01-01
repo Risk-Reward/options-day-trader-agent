@@ -120,28 +120,23 @@ async (input) => {
     Object.assign(line, {kind: 'line', color: above ? '#9c27b0' : '#2962ff', dashed: true,
                          align: 'right', text: (above ? 'Resistance: ' : 'Support: ') + line.names.join(', ')});
   }
-  // The paper plan of odta/monitor/pair_plan.py: dotted lines in its own colors, apart from live signals.
-  const plan = input.plan, money = value => value.toLocaleString('en-IN', {minimumFractionDigits: 2});
-  const planColor = {CE: '#00796b', PE: '#c2410c'};
-  const put = (price, side, text) => {
-    const key = 'level ' + price.toFixed(2), old = wanted[key];
-    if (old?.plan) old.text = text + ' | ' + old.text;
-    else wanted[key] = {kind: 'line', plan: true, price, color: planColor[side], style: 1, align: 'right',
+  // Possible entries (possible_entries.py) are dotted, and triggered ones solid. Each has its confidence.
+  // A thick line marks one that may be taken.
+  const plan = input.plan, tags = input.tags, planColor = {CE: '#00796b', PE: '#c2410c'};
+  const put = (price, side, text, style, takeable) => {
+    const key = 'level ' + price.toFixed(2), old = wanted[key], width = takeable ? 4 : style ? 1 : 2;
+    if (old?.plan) Object.assign(old, {text: old.text + ' + ' + text, width: Math.max(width, old.width), style: Math.min(style, old.style)});
+    else wanted[key] = {kind: 'line', plan: true, price, color: planColor[side], style, width, align: 'right',
                         text: text + (old ? ' (' + old.names.join(', ') + ')' : '')};
   };
-  for (const w of plan.waiting) {
-    const call = w.side === 'CE', [a, b] = [w.near, w.far].sort((x, y) => x - y);
-    put(w.target, w.side, `PLAN ${w.side} target`);
-    put(w.level, w.side, `PLAN ${w.side} entry: ${call ? 'dip' : 'rise'} to ${money(a)}-${money(b)}, then 5-min close ${call ? 'above' : 'below'} ${money(w.level)}`);
-    put(w.stop, w.side, `PLAN ${w.side} worst-case stop-loss`);
-  }
+  for (const line of plan.lines) put(line.price, line.side, line.text, 1, line.takeable);
 
   const size = ({1: 60, 3: 180, 5: 300, 15: 900, 30: 1800, 60: 3600})[chart.resolution()] || 300;
   const trades = {};
   for (const e of input.events) (trades[e.id] ||= {})[e.event] = e;
   for (const [id, trade] of Object.entries(trades)) {
     const enter = trade.ENTER, exit = trade.EXIT, call = (enter || exit).side === 'CE';
-    const note = (enter || exit).tradable === false ? 'Info only, not traded' : 'Paper';
+    const note = (tags[(enter || exit).setup]?.tag ?? 'SKIP, not tested') + ((enter || exit).tradable === false ? ' | Info only, not traded' : ' | Paper');
     const at = e => Math.floor(Date.parse(e.time + '+05:30') / 1000 / size) * size;
     if (enter) {
       wanted[id + ' in'] = {kind: call ? 'arrow_up' : 'arrow_down', price: enter.spot, time: at(enter), color: '#131722', text: note + ': entry'};
@@ -158,7 +153,7 @@ async (input) => {
   }
 
   for (const p of plan.pairs) {
-    const call = p.side === 'CE', name = `PLAN ${p.side}`, key = `plan ${p.side} ${p.minute}`;
+    const call = p.side === 'CE', {tag, percent, takeable} = tags.pair_all, name = `${percent} | PLAN ${p.side}`, key = `plan ${p.side} ${p.minute}`;
     const at = minute => {
       const end = Math.floor((now + 19800) / 86400) * 86400 - 19800 + minute * 60;
       return Math.floor((end - 1) / size) * size;
@@ -168,9 +163,9 @@ async (input) => {
     if (p.reason) {
       wanted[key + ' out'] = {kind: call ? 'arrow_down' : 'arrow_up', price: p.exit, time: at(p.exit_minute), color: '#6b7280', text: `${name} exit: ${p.reason}`};
     } else {
-      put(p.target, p.side, name + ' target, or exit at 15:00');
-      put(p.entry, p.side, name + ' entered here on paper');
-      put(p.stop, p.side, name + ' stop-loss');
+      put(p.target, p.side, name + ' target, or exit at 15:00', 0, takeable);
+      put(p.entry, p.side, `${tag} | PLAN ${p.side} entered here on paper, ${clock(at(p.minute) + size)}`, 0, takeable);
+      put(p.stop, p.side, name + ' stop-loss', 0, takeable);
     }
   }
 
@@ -207,7 +202,7 @@ async (input) => {
     const base = {text: w.text, lock: true, disableSave: true, disableUndo: true};
     const id = w.kind === 'line'
       ? await chart.createShape({time: lastCandle.t, price: w.price}, {...base, shape: 'horizontal_line', overrides: {
-          linecolor: w.color, textcolor: w.color, linewidth: 2, linestyle: w.style ?? (w.dashed ? 2 : 0), showLabel: true,
+          linecolor: w.color, textcolor: w.color, linewidth: w.width ?? 2, linestyle: w.style ?? (w.dashed ? 2 : 0), showLabel: true,
           horzLabelsAlign: w.align, vertLabelsAlign: w.vertical, fontsize: 12}})
       : await chart.createShape({time: w.time, price: w.price}, {...base, shape: w.kind, overrides: {
           color: w.color, arrowColor: w.color, fontsize: 13}});
@@ -234,7 +229,7 @@ async (input) => {
     setInterval(follow, 300);
   }
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
-  box.textContent = `PAPER ONLY. In tests this plan lost Rs 174 to 181 per trade. ${plan.note} | Candle ${candle} | ${input.status}`;
+  box.textContent = `PAPER ONLY. ${plan.note} | % = how often the rule won in tests. A rule can win often and still lose money. | Candle ${candle} | ${input.status}`;
   const source = {1: 60, 5: 300}[chart.resolution()];
   return {last: candle, price, candles: source && {size: source, as_of: s.refreshed, today, windows: s.windows,
           rows: rows.slice(-1500).map(r => [r.t, r.o, r.h, r.l, r.c])}, drawn: Object.values(s.drawn).map(d => d.text)};

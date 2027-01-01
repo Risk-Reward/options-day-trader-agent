@@ -3,9 +3,8 @@
     python -m odta.monitor.indmoney_chart
 
 Two tabs: 1 day with 5-minute candles, and 5 days with 15-minute candles. Both get support and
-resistance, today's paper plan (pair_plan.py), and the entry, stop-loss and exit of each signal in
-~/.odta/signals. It uses INDmoney's
-public page, so no login or MPIN is needed. It only draws: it never clicks and never orders.
+resistance, every possible entry with its confidence (possible_entries.py and confidence.py), and the
+entry, stop-loss and exit of each signal in ~/.odta/signals. It uses INDmoney's public page, so no login or MPIN is needed. It only draws: it never clicks and never orders.
 Close the window to stop it.
 """
 
@@ -17,14 +16,22 @@ from pathlib import Path
 
 from odta.broker.paytm.session import home
 from odta.constants import IST
-from odta.monitor.pair_plan import five_minute_candles, plan
+from odta.monitor.confidence import TESTED
+from odta.monitor.pair_plan import five_minute_candles
+from odta.monitor.possible_entries import overview
 
 URL = "https://www.indmoney.com/indices/nifty-50/technicalchart"
 VIEWS = (("5", 1), ("15", 5))  # candle minutes, days shown
 CHECK_SECONDS = 15
 STALE = timedelta(minutes=2)
+TAGS = {
+    rule: {"tag": c.tag, "percent": c.percent, "takeable": c.takeable} for rule, c in TESTED.items()
+}
 PLAN_KEPT = timedelta(minutes=6)
-NO_PLAN = {"pairs": [], "waiting": [], "note": "Plan: needs a chart on 5 minutes with all candles of today"}
+NO_PLAN = {
+    "pairs": [], "lines": [],
+    "note": "Possible entries need a chart on 5 minutes with all candles of today",
+}
 SCRIPT = Path(__file__).with_name("indmoney_chart.js")
 
 
@@ -59,13 +66,13 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
     return status, agent, events
 
 
-def todays_plan(candles: dict | None) -> dict | None:
-    """The paper entries and exits, from the candles of a chart. None if its candles don't fit
+def todays_plan(candles: dict | None, events: list = ()) -> dict | None:
+    """The paper trades and possible entries, from the candles of a chart. None if its candles don't fit
     or are still loading: then the last plan stays for some minutes."""
     if not candles:
         return None
     days = five_minute_candles(candles["rows"], candles["size"], candles["as_of"])
-    return plan(days, candles["today"], candles["windows"])
+    return overview(days, candles["today"], candles["windows"], list(events))
 
 
 def mark(
@@ -75,7 +82,7 @@ def mark(
     resolution, days = view
     return page.evaluate(SCRIPT.read_text(encoding="utf-8"), {
         "resolution": resolution, "view": days, "status": status, "agent": agent, "events": events,
-        "plan": planned or NO_PLAN,
+        "plan": planned or NO_PLAN, "tags": TAGS,
         "settle": settle,
     })
 
@@ -109,10 +116,11 @@ def main() -> None:
                 if page.is_closed():
                     continue
                 try:
+                    _, _, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
                     if datetime.now(IST) - planned_at > PLAN_KEPT:
                         planned = None
                     result = mark(page, view, folder, planned)
-                    if new := todays_plan(result.get("candles")):
+                    if new := todays_plan(result.get("candles"), events):
                         if new != planned:  # print it, so that it can be read back later
                             print(f"{datetime.now(IST):%H:%M:%S} {json.dumps(new)}", flush=True)
                             result = mark(page, view, folder, new)

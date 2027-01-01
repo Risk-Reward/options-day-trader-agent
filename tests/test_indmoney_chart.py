@@ -35,7 +35,7 @@ document.querySelector('iframe').contentWindow.tradingViewApi =
   {activeChart: () => chart, resetCache() {}, applyOverrides() {}};
 </script></body>"""
 
-ENTER = {"id": "a", "event": "ENTER", "time": "2027-01-01T10:02:00", "side": "CE", "spot": 25010,
+ENTER = {"id": "a", "event": "ENTER", "setup": "indicator_stack", "time": "2027-01-01T10:02:00", "side": "CE", "spot": 25010,
          "option_symbol": "NIFTY05JAN2725000CE", "entry_premium": 150, "stop_premium": 90,
          "index_stop": 24960, "index_target": 25090}
 EXIT = ENTER | {"event": "EXIT", "time": "2027-01-01T10:20:00", "spot": 25090, "exit_reason": "target"}
@@ -104,17 +104,17 @@ def test_levels_of_completed_days_are_drawn_once(run, page):
 def test_entry_stop_and_target_then_exit(run, page):
     run(ENTER)
     drawn = texts(page)
-    assert {"Paper: entry", "Stop-loss", "Target"} <= set(drawn)
+    assert {"SKIP 45%, avg Rs +300 | Paper: entry", "Stop-loss", "Target"} <= set(drawn)
     assert any("NIFTY05JAN2725000CE at 150" in t for t in drawn)
     run(ENTER, EXIT)
     drawn = texts(page)
-    assert {"Paper: entry", "Paper: exit, target"} <= set(drawn)
+    assert {"SKIP 45%, avg Rs +300 | Paper: entry", "SKIP 45%, avg Rs +300 | Paper: exit, target"} <= set(drawn)
     assert "Stop-loss" not in drawn
 
 
 def test_pair_that_is_not_traded_says_so(run, page):
     run(ENTER | {"tradable": False})
-    assert "Info only, not traded: entry" in texts(page)
+    assert "SKIP 45%, avg Rs +300 | Info only, not traded: entry" in texts(page)
 
 
 def test_reload_draws_everything_again(run, page):
@@ -201,29 +201,47 @@ def test_second_volume_indicator_is_removed(run, page):
     assert page.evaluate("removed") == ["v2"]
 
 
-def test_plan_is_drawn_from_the_candles_of_the_chart(run, page):
-    planned = todays_plan(run()["candles"])
-    assert planned["pairs"] or planned["waiting"] or planned["note"]
-    planned = {"note": "Plan: waiting", "pairs": [], "waiting": [
-        {"side": "CE", "level": 24985.0, "near": 24984.0, "far": 24975.0, "stop": 24974.0, "target": 25025.0},
-        {"side": "PE", "level": 25025.0, "near": 25026.0, "far": 25035.0, "stop": 25036.0, "target": 24985.0}]}
-    run(planned=planned)
-    drawn = texts(page)
-    assert "PLAN CE worst-case stop-loss" in drawn
-    assert any("PLAN CE entry: dip to 24,975.00-24,984.00, then 5-min close above 24,985.00" in t
-               and "PLAN PE target" in t for t in drawn)
-    assert "lost Rs 174 to 181 per trade" in page.inner_text("#odta-status")
+LINE = {"price": 24985.0, "side": "CE", "takeable": False, "text": "SKIP 29%, avg Rs -174 | PLAN CE entry: dip"}
+
+
+def lines_of(page):
+    return {s["text"]: s["overrides"] for s in page.evaluate("drawnShapes()") if "overrides" in s}
+
+
+def test_possible_entries_are_thin_and_dotted_and_takeable_ones_thick(run, page):
+    good = LINE | {"price": 25030.0, "takeable": True, "text": "TAKEABLE 80%, avg Rs +90 | X CE entry: now"}
+    run(planned={"note": "1 possible entry above 75%", "pairs": [], "lines": [LINE, good]})
+    drawn = lines_of(page)
+    skip, take = drawn[LINE["text"]], drawn[good["text"]]
+    assert (skip["linestyle"], skip["linewidth"]) == (1, 1)
+    assert take["linewidth"] == 4
+    assert "1 possible entry above 75%" in page.inner_text("#odta-status")
+
+
+def test_lines_at_one_price_share_it(run, page):
+    target = LINE | {"side": "PE", "text": "SKIP 29% | PLAN PE target, or exit at 15:00"}
+    run(planned={"note": "", "pairs": [], "lines": [LINE, target]})
+    assert f"{LINE['text']} + {target['text']}" in texts(page)
 
 
 def test_open_and_closed_plan_pairs(run, page):
     pair = {"side": "PE", "minute": 600, "entry": 25020, "stop": 25031, "target": 24980,
             "exit_minute": None, "exit": None, "reason": None}
-    run(planned={"note": "", "waiting": [], "pairs": [pair]})
-    assert {"PLAN PE entered here on paper", "PLAN PE stop-loss", "PLAN PE target, or exit at 15:00"} <= {
-        t.split(" (")[0] for t in texts(page)}
+    run(planned={"note": "", "lines": [], "pairs": [pair]})
+    drawn = lines_of(page)
+    entry = drawn["SKIP 29%, avg Rs -174 | PLAN PE entered here on paper, 10:00"]
+    assert (entry["linestyle"], entry["linewidth"]) == (0, 2)
+    assert "SKIP 29% | PLAN PE stop-loss" in drawn
     closed = pair | {"exit_minute": 615, "exit": 24980, "reason": "target"}
-    run(planned={"note": "", "waiting": [], "pairs": [closed]})
-    assert {"PLAN PE entry", "PLAN PE exit: target"} <= set(texts(page)) and "PLAN PE stop-loss" not in texts(page)
+    run(planned={"note": "", "lines": [], "pairs": [closed]})
+    assert "SKIP 29% | PLAN PE exit: target" in texts(page)
+    assert "SKIP 29% | PLAN PE stop-loss" not in texts(page)
+
+
+def test_plan_comes_from_the_candles_of_the_chart(run):
+    planned = todays_plan(run()["candles"])
+    assert planned["pairs"] or planned["lines"]
+    assert all(line["text"].startswith("SKIP ") for line in planned["lines"])
 
 
 def test_sizes_without_five_minutes_give_no_plan(run):

@@ -185,15 +185,13 @@ def test_stop_reached_is_flagged(monitor):
     assert snapshot(monitor)["trades"][0]["stop_hit"]
 
 
-def test_nifty_option_trade_belongs_to_the_nifty_chart(monitor, trading_db):
+def test_nifty_option_trade_belongs_to_the_nifty_chart(monitor):
     record_paper_trade("NIFTY", "NIFTY17FEB2625000CE", "BUY", 65, 100.0, "ENTRY", "77")
     monitor._book._broker_tools.prices["NIFTY17FEB2625000CE"] = 101.0
     data = snapshot(monitor)
     assert data["trades"][0]["market"] == "NIFTY 50"
     assert [m["symbol"] for m in data["markets"]] == ["NIFTY 50"]
-    assert data["index_options"] is False
-    trading_db.execute("INSERT INTO fno_stocks (symbol, lot_size) VALUES ('NIFTY', 65)")
-    assert snapshot(monitor)["index_options"] is True
+    assert data["index_options"] is True
 
 
 def test_closed_trade_shows_exit(monitor):

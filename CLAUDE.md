@@ -123,6 +123,7 @@ daily_session (SequentialAgent)
 - `odta/strategy/nifty_setups.py` holds the rules. They match the backtests in the playbook skill, so change one only with a new backtest
 - `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. `odta/strategy/option_chain.py` is a sixth: it says whether the option chain is for, against or mixed, is recorded with each signal, and blocks nothing because it failed its test. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
 - `entry_exit_pair` lost money in its test. It is shown with `tradable: false` and must not be bought
+- `odta/signal_log.py` keeps `signal-log.csv` (signals above 55% confidence) and `market-log.csv` (one row per day). Both are rebuilt from the day files in `~/.odta/signals`. Never raise a confidence to fill the log: the numbers in `odta/monitor/confidence.py` change only with a new backtest
 - `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
 
 **Risk Guardrails (Hardcoded, Non-Overridable):**

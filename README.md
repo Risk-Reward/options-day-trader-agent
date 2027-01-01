@@ -175,6 +175,16 @@ exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has mad
 after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which
 already writes the same files.
 
+**Log of signals above 55% confidence.** Two tables in `~/.odta/signals` open in Excel:
+
+- `signal-log.csv`: one row per signal above 55%, by date, with entry, stop-loss, exit, result, and the
+  market at the entry: Nifty, trend, support, resistance, India VIX, option chain and open interest.
+- `market-log.csv`: one row per day with the same market details, the number of signals and the highest
+  confidence, so a day without a signal above 55% is on record too.
+
+Confidence is the rule's win rate in its backtest after costs. The highest is 45% now, so
+`signal-log.csv` stays empty until a rule tests better. `python -m odta.signal_log` rebuilds both tables.
+
 ### Watch the paper trades on a live chart
 
 In paper mode, `python main.py` also serves a chart page. Open <http://127.0.0.1:8765> on the same

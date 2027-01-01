@@ -243,11 +243,13 @@ class NiftySignals:
             self._agents["option_chain"] = self._read_chain(now, chain, spot)
 
     def _read_chain(self, now: datetime, chain: dict, spot: float) -> dict:
-        found = {"time": f"{now:%H:%M:%S}"} | option_chain.view(chain["contracts"], spot)
+        found = {"time": f"{now:%H:%M:%S}"} | option_chain.view(
+            chain["contracts"], spot, chain.get("all_strikes")
+        )
         if found["reading"] is None:
             return found
         line = {"time": f"{now:%H:%M}", "expiry": chain["expiry"], "spot": spot, **found["reading"],
-                "open_interest": found["open_interest"]}
+                "open_interest": found["open_interest"], "all_strikes": found["all_strikes"]}
         last = self._oi_readings[-1]["time"] if self._oi_readings else "00:00"
         if f"{now - timedelta(minutes=OI_MINUTES):%H:%M}" >= last:
             self._oi_readings.append(line)

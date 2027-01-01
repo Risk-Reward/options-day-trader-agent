@@ -236,6 +236,18 @@ def test_a_missing_or_zero_price_is_an_error(ind):
             use_broker(lambda b: b.ltp("NSE", "RELIANCE", ""))
 
 
+def test_nifty_chain_has_the_ratio_of_the_whole_expiry(ind, monkeypatch):
+    chain = use_broker(lambda b: b.chain("NIFTY", "", 1))
+    assert len({c["strike"] for c in chain["contracts"]}) == 3
+    assert chain["all_strikes"]["pcr"] == 1.0
+    assert "all_strikes" not in use_broker(lambda b: b.chain("RELIANCE", "", 1))
+
+    async def refused(self, expiry):
+        raise IndmoneyError("rate limit")
+    monkeypatch.setattr(server.IndmoneyBroker, "_all_strikes", refused)
+    assert use_broker(lambda b: b.chain("NIFTY", "", 1))["contracts"]  # the chain still comes
+
+
 def test_search_for_nifty_includes_the_main_indices(ind):
     found = use_broker(lambda b: b.search("NSE", "NIFTY"))
     assert len(found) == 100

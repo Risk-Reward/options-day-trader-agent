@@ -75,6 +75,14 @@ def test_later_candles_never_change_earlier_marks():
         assert seen == [m for m in final if m.confirmed_minute <= now]
 
 
+def test_a_candle_without_its_last_minute_waits_for_it():
+    minutes = [Bar(m, 100, 101, 99, 100) for m in range(600, 609)]  # 10:09 is late
+    assert [b.minute for b in five_minute_bars(minutes, 610.5)] == [600]
+    late = Bar(609, 100, 105, 99, 104)
+    assert five_minute_bars(minutes + [late], 611)[-1].close == 104
+    assert [b.minute for b in five_minute_bars(minutes, 613)] == [600, 605]  # nothing traded
+
+
 # --- stop-loss levels ------------------------------------------------------------------
 
 def buy(symbol=CE, price=100.0):
@@ -153,8 +161,21 @@ def test_open_trade_shows_entry_stop_and_running_pnl(monitor):
     assert (trade["last"], trade["pnl"], data["pnl"], trade["stop_hit"]) == (104, 2000, 2000, False)
     assert [c[0] for c in trade["candles"]] == [659, 660]
     assert [c[5] for c in trade["candles"]] == [0, 1]
-    assert [m["symbol"] for m in data["markets"]] == ["NIFTY 50", "NIFTY BANK", "RELIANCE"]
+    assert [m["symbol"] for m in data["markets"]] == ["NIFTY 50", "RELIANCE"]
     assert data["problems"] == []
+
+
+def test_previous_day_levels_come_from_the_market_database(monitor, trading_db):
+    assert snapshot(monitor)["markets"][0]["previous_day"] is None  # no market data yet
+    trading_db.execute("CREATE TABLE index_ohlcv (index_name VARCHAR, date DATE, high DOUBLE, low DOUBLE)")
+    trading_db.execute(
+        "INSERT INTO index_ohlcv VALUES ('Nifty 50', '2026-02-10', 1, 1), "
+        "('Nifty 50', '2026-02-11', 25500, 25300), ('Nifty 50', '2026-02-12', 2, 2)"
+    )
+    monitor._config.monitor.indices = ["NIFTY 50", "NIFTY BANK"]
+    nifty, bank = snapshot(monitor)["markets"]
+    assert nifty["previous_day"] == {"date": "2026-02-11", "high": 25500, "low": 25300}
+    assert bank["previous_day"] is None
 
 
 def test_stop_reached_is_flagged(monitor):
@@ -162,6 +183,15 @@ def test_stop_reached_is_flagged(monitor):
     set_stop_loss(CE, 90)
     monitor._book._broker_tools.prices[CE] = 90.0
     assert snapshot(monitor)["trades"][0]["stop_hit"]
+
+
+def test_nifty_option_trade_belongs_to_the_nifty_chart(monitor):
+    record_paper_trade("NIFTY", "NIFTY17FEB2625000CE", "BUY", 65, 100.0, "ENTRY", "77")
+    monitor._book._broker_tools.prices["NIFTY17FEB2625000CE"] = 101.0
+    data = snapshot(monitor)
+    assert data["trades"][0]["market"] == "NIFTY 50"
+    assert [m["symbol"] for m in data["markets"]] == ["NIFTY 50"]
+    assert data["index_options"] is True
 
 
 def test_closed_trade_shows_exit(monitor):
@@ -204,8 +234,10 @@ def test_watchlist_stocks_are_watched_before_any_trade(monitor):
         return "1. TCS - bullish above 4000\n2. **360ONE**: weak. Avoid XYZ."
 
     monitor._read_watchlist = watchlist
+    assert [m["symbol"] for m in snapshot(monitor)["markets"]] == ["NIFTY 50"]
+    monitor._config.monitor.watchlist = True
     symbols = [m["symbol"] for m in snapshot(monitor)["markets"]]
-    assert symbols == ["NIFTY 50", "NIFTY BANK", "TCS", "360ONE"]
+    assert symbols == ["NIFTY 50", "TCS", "360ONE"]
 
 
 def test_candles_are_read_once_a_minute(monitor):
@@ -217,7 +249,7 @@ def test_candles_are_read_once_a_minute(monitor):
             await monitor.snapshot()
 
     asyncio.run(run())
-    assert monitor._book._broker_tools.candle_reads == 4  # the option, the share and two indices
+    assert monitor._book._broker_tools.candle_reads == 3  # the option, the share and the index
 
 
 def test_page_is_served_and_saved_and_survives_errors(monitor, monkeypatch):
@@ -243,15 +275,18 @@ def test_page_is_served_and_saved_and_survives_errors(monitor, monkeypatch):
                 return r.read().decode()
 
         page, data = await asyncio.to_thread(get, "/"), await asyncio.to_thread(get, "/data.json")
+        library = await asyncio.to_thread(get, "/lightweight-charts.js")
         await monitor.stop()
-        return page, json.loads(data)
+        return page, json.loads(data), library
 
-    page, data = asyncio.run(run())
+    page, data, library = asyncio.run(run())
+    assert trade_chart.LIBRARY_TAG in page and "createChart" in library
     assert trade_chart.DATA_SLOT in page
     assert data["trades"][0]["option"] == CE
     saved = monitor.saved_page().read_text(encoding="utf-8")
     assert trade_chart.DATA_SLOT not in saved
-    assert '"saved": true' in saved and saved.count("</script>") == 1
+    assert '"saved": true' in saved and saved.count("</script>") == 2
+    assert "/lightweight-charts.js" not in saved
 
 
 def test_a_broker_that_never_answers_does_not_block_the_end_of_the_day(monitor, monkeypatch):

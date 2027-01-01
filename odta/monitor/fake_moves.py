@@ -18,6 +18,7 @@ BAR_MINUTES = 5
 SWING_BARS = 2  # support is a low with this many higher lows on each side
 RECOVERY_BARS = 3  # price must close back above support by the third candle, the break included
 RANGE_BARS = 12  # "minor" is measured against the average candle of the last hour
+LATE_MINUTES = 3  # how long to wait for the last minute of a candle. Brokers can be late
 MIN_DEPTH = 0.1  # in average candle ranges. Less is a touch, not a break
 MAX_DEPTH = 1.0  # in average candle ranges. A deeper break counts as a real one
 
@@ -47,6 +48,19 @@ def five_minute_bars(bars: list[Bar], now_minute: float) -> list[Bar]:
     groups: dict[int, list[Bar]] = {}
     for bar in bars:
         groups.setdefault(bar.minute // BAR_MINUTES * BAR_MINUTES, []).append(bar)
+    newest = max(groups, default=0)
+
+    def closed(start: int) -> bool:
+        end = start + BAR_MINUTES
+        if end > now_minute:
+            return False
+        # Without its last minute the candle could still change, and so could a mark on it.
+        return (
+            start < newest
+            or groups[start][-1].minute == end - 1
+            or now_minute >= end + LATE_MINUTES
+        )
+
     return [
         Bar(
             start,
@@ -57,7 +71,7 @@ def five_minute_bars(bars: list[Bar], now_minute: float) -> list[Bar]:
             all(b.complete for b in group),
         )
         for start, group in sorted(groups.items())
-        if start + BAR_MINUTES <= now_minute
+        if closed(start)
     ]
 
 

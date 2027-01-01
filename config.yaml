@@ -28,5 +28,7 @@ monitor:  # live chart of the paper trades, open it in a browser on this compute
   enabled: true
   host: "127.0.0.1"  # "0.0.0.0" also lets anyone on your Wi-Fi open it, such as your phone
   port: 8765
+  indices: ["NIFTY 50"]  # add "NIFTY BANK" to see it too
+  watchlist: false  # true also charts the stocks on the day's watchlist
 
 mode: "paper"

@@ -53,6 +53,8 @@ class MonitorConfig(BaseModel):
     enabled: bool = True
     host: str = "127.0.0.1"  # "0.0.0.0" also lets phones on the same Wi-Fi open it
     port: int = 8765
+    indices: list[Literal["NIFTY 50", "NIFTY BANK"]] = ["NIFTY 50"]
+    watchlist: bool = False  # also chart the stocks on the day's watchlist
 
 
 class AppConfig(BaseModel):

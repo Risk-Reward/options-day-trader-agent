@@ -185,6 +185,10 @@ the target, the exit and the P&L before charges.
   the price about every 10 seconds and sells the paper position at or below that level. The fill is
   the price it saw, which can be below the stop. This is for paper mode only: live mode has no
   automatic stop. The page says so when a position has no stop.
+- **Support and resistance:** the nearest one of each on NIFTY 50, NIFTY BANK, the watchlist and
+  the traded stocks, from today's closed 5-minute candles, so from about 09:40. The previous day's
+  high and low are shown when they are near. The agent trades stock options only, so the index
+  charts never show an entry, stop or exit.
 - **Likely fake moves:** a small dip below the last support that recovers, or the mirror case above
   resistance, in NIFTY 50, NIFTY BANK, the watchlist and the traded stocks. Each one is
   highlighted on the page and in the agent's window for 15 minutes. **Turn on pop-ups** also shows

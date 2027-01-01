@@ -64,17 +64,22 @@ Set `broker.name` in `config.yaml` to `indmoney`, `paytm_money` or `angel_one`.
 no code that sends an INDmoney order.
 
 1. On the [INDstocks access token page](https://www.indstocks.com/app/api-trading/access-tokens), claim API access and set up TOTP.
-2. Put the Client ID from that page in `.env` as `INDMONEY_CLIENT_ID`.
-3. Every trading day, test the connection. It asks for your MPIN and 6-digit code, and saves neither:
+2. Keep the page open. The first login asks for the Client ID that it shows, and remembers it.
+3. Log in once a day with the 6-digit code from your authenticator app. The first login also asks for
+   your MPIN and keeps it in Windows' password store (Credential Manager):
 
 ```bash
 python -m odta.broker.indmoney.login          # log in, then test the connection
 python -m odta.broker.indmoney.login --check  # only test the login
+python -m odta.broker.indmoney.login --forget # remove the stored MPIN, Client ID and token
 ```
 
 `python main.py` asks for the same login if you have not done it. The token expires at 07:00 IST.
 INDmoney has no read-only token, and accepts orders only from a static IP address registered on that
 page. Prices do not need one, so leave the static IP empty.
+
+On Windows, double-click `start-agent.bat` each morning. It asks for the login if there is none and
+starts the agent. Nothing has to be copied from the website or into `.env`.
 
 **Paytm Money** gives live prices with simulated orders. It cannot place real orders.
 
@@ -150,6 +155,25 @@ NSE offers this data for information and personal use, so do not commit or share
 ```bash
 python main.py
 ```
+
+### Get NIFTY signals
+
+`universe: "nifty"` in `config.yaml` limits the agent to NIFTY index options, in paper mode. Fixed
+rules calculate each signal from closed candles, with its entry, stop-loss, target and exit rule. The
+signals alone need only the INDmoney login, no Gemini key:
+
+```bash
+python -m odta.nifty_signals
+```
+
+Five specialist agents, all in code, answer one question each: levels, market state, fake move, entry and
+exit pair, and risk. A coordinator turns the answers into one decision. The entry and exit pair at the
+5-day and monthly levels is shown only, because it lost money in its test.
+
+It prints ENTER, HOLD or NO_TRADE, and writes `~/.odta/signals/latest.json` and one line per entry or
+exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has made reliable money
+after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which
+already writes the same files.
 
 ### Watch the paper trades on a live chart
 

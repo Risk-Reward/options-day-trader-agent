@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 import httpx
 
 from odta.broker.indmoney import session as ind_session
-from odta.broker.indmoney.session import IndmoneyError, LoginRequired
+from odta.broker.indmoney.session import ClientRefused, IndmoneyError, LoginRequired
 from odta.constants import IST
 
 HOST = "https://api.indstocks.com"
@@ -60,6 +60,8 @@ def generate_token(client_id: str, mpin: str, code: str, transport=None) -> tupl
         body = {}
     if not isinstance(body, dict):
         body = {}
+    if response.status_code == 403:
+        raise ClientRefused()
     if response.status_code != 200:
         reason = body.get("message") or "no reason given"
         raise IndmoneyError(f"INDmoney refused the login (HTTP {response.status_code}): {reason}")
@@ -169,6 +171,8 @@ class DataClient:
                     row = [at, *(float(c[k]) for k in "ohlc"), int(c.get("v") or 0)]
                 except (KeyError, TypeError, ValueError, OverflowError, OSError) as e:
                     raise IndmoneyError(f"Unreadable candle: {str(c)[:200]}") from e
+                if at == stop:
+                    continue  # INDmoney includes the end time. The next part has this candle
                 if not start - timedelta(minutes=minutes) < at < stop:
                     raise IndmoneyError(f"A candle from {at} is outside the period asked for.")
                 rows[at] = row

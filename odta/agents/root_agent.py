@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 
@@ -12,9 +13,12 @@ from odta.agents.loop_controller import LoopController
 from odta.agents.eod import build_eod_agent
 from odta.agents.square_off import SquareOffAgent
 from odta.models.config import load_config
+from odta.nifty_signals import NiftySignals
 from odta.risk.callbacks import RiskManager
 from odta.risk.instruments import largest_lot_size
-from odta.risk.position_book import PositionBook
+from odta.risk.position_book import BrokerError, PositionBook
+
+logger = logging.getLogger("odta")
 
 
 # These give real prices and simulated orders. They have no code that sends an order.
@@ -74,17 +78,36 @@ def build_root_agent():
     config = load_config()
     broker_tools = _build_broker_toolset(config)
     book = PositionBook(broker_tools, config.mode)
-    risk_manager = RiskManager(book, config.guardrails)
+    signals = None
+    if config.universe == "nifty":
+        signals = NiftySignals(
+            book.call, config.guardrails.max_daily_loss, book, config.guardrails.max_open_positions
+        )
+    risk_manager = RiskManager(
+        book,
+        config.guardrails,
+        nifty_only=signals is not None,
+        nifty_signals=signals if config.nifty.entries == "signals" else None,
+    )
+
+    async def connect_if_holding(callback_context):
+        """After a restart with a position open, its stop must work during pre-market too."""
+        if book.is_paper and await book.open_positions():
+            try:
+                await book.connect()
+            except BrokerError as e:
+                logger.warning("Stops are not watched until the broker connects: %s", e)
 
     pre_market = build_pre_market_agent(config)
+    pre_market.before_agent_callback = connect_if_holding
     market_gate = MarketGateAgent(name="market_gate", book=book)
-    trader = build_trader_agent(config, broker_tools, risk_manager)
+    trader = build_trader_agent(config, broker_tools, risk_manager, signals)
     loop_ctrl = LoopController(
         name="loop_controller",
         guardrails=config.guardrails,
         risk_manager=risk_manager,
     )
-    square_off = SquareOffAgent(name="square_off", book=book)
+    square_off = SquareOffAgent(name="square_off", book=book, nifty_signals=signals)
     eod = build_eod_agent(config)
 
     # Trading loop: loop_controller sleeps & checks limits -> trader reasons -> repeat

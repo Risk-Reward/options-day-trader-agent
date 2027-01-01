@@ -5,7 +5,10 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import keyring
 import pytest
+from keyring.backend import KeyringBackend
+from keyring.errors import PasswordDeleteError
 
 from odta.agents import root_agent as root_module
 from odta.broker.indmoney import api, login, server
@@ -22,11 +25,29 @@ from tests.test_session_flow import Day
 from tests.trading_helpers import make_clock, order
 
 
+class MemoryKeyring(KeyringBackend):
+    priority = 1
+
+    def __init__(self):
+        self.stored = {}
+
+    def get_password(self, service, username):
+        return self.stored.get((service, username))
+
+    def set_password(self, service, username, password):
+        self.stored[service, username] = password
+
+    def delete_password(self, service, username):
+        if self.stored.pop((service, username), None) is None:
+            raise PasswordDeleteError("not found")
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("ODTA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("INDMONEY_CLIENT_ID", "client")
     monkeypatch.setenv("INDMONEY_ACCESS_TOKEN", "")
+    keyring.set_keyring(MemoryKeyring())  # never the real password store
     return tmp_path / "home"
 
 
@@ -61,7 +82,7 @@ def type_in(monkeypatch, *answers):
     monkeypatch.setattr(login.getpass, "getpass", lambda prompt: next(answers))
 
 
-def test_login_saves_the_token_but_not_the_mpin_or_code(ind, home, monkeypatch, capsys):
+def test_login_writes_no_mpin_or_code_to_a_file(ind, home, monkeypatch, capsys):
     type_in(monkeypatch, "1234", "654 321")
     login.log_in()
     api.verify_login()
@@ -72,10 +93,63 @@ def test_login_saves_the_token_but_not_the_mpin_or_code(ind, home, monkeypatch, 
         assert secret not in capsys.readouterr().out
 
 
-def test_a_wrong_code_shows_the_reason(ind, monkeypatch):
-    type_in(monkeypatch, "1234", "000000")
-    with pytest.raises(IndmoneyError, match="Invalid TOTP code"):
+def test_a_wrong_code_can_be_typed_again(ind, monkeypatch, capsys):
+    type_in(monkeypatch, "1234", "000000", "1234", "654321")
+    login.log_in()
+    assert keyring.get_password("odta-indmoney", "client") == "1234"
+    assert "Invalid TOTP code" in capsys.readouterr().out
+    assert ind_session.load() == "new-token"
+
+
+def test_repeated_wrong_codes_stop_the_start(ind, monkeypatch):
+    monkeypatch.setattr(login.sys, "stdin", type("T", (), {"isatty": lambda self: True})())
+    ind.tokens = set()
+    type_in(monkeypatch, *["1234", "000000"] * login.MAX_TRIES)
+    with pytest.raises(LoginRequired):
+        login.start_check()
+
+
+def test_client_id_is_asked_once(ind, monkeypatch, capsys):
+    """A wrong one gives the 403 seen on the real service, which does not name the cause."""
+    monkeypatch.setenv("INDMONEY_CLIENT_ID", "wrong")
+    monkeypatch.setattr("builtins.input", lambda prompt: ' "client" ')
+    type_in(monkeypatch, "1234", "654321", "1234", "654321")
+    login.log_in()
+    assert "does not know this Client ID" in capsys.readouterr().out
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("asked again"))
+    type_in(monkeypatch, "654321")
+    login.log_in()
+
+
+def test_from_the_second_day_only_the_code_is_asked(ind, monkeypatch):
+    type_in(monkeypatch, "1234", "654321")
+    login.log_in()
+    type_in(monkeypatch, "654321")
+    login.log_in()
+
+
+def test_a_refused_mpin_is_not_sent_again(ind, monkeypatch, capsys):
+    keyring.set_password("odta-indmoney", "client", "9999")
+    type_in(monkeypatch, "654321", "1234", "654321")
+    login.log_in()
+    assert "Invalid PIN" in capsys.readouterr().out
+    assert keyring.get_password("odta-indmoney", "client") == "1234"
+
+
+def test_a_lockout_ends_the_attempts(ind, monkeypatch):
+    ind.locked = True
+    type_in(monkeypatch, "1234", "654321")  # a second try would run out of answers
+    with pytest.raises(LoginRequired):
         login.log_in()
+
+
+def test_forget_removes_everything_stored(ind, monkeypatch):
+    type_in(monkeypatch, "1234", "654321")
+    login.log_in()
+    monkeypatch.setattr(login.sys, "argv", ["login", "--forget"])
+    assert login.main() == 0
+    assert keyring.get_password("odta-indmoney", "client") is None
+    assert ind_session.saved_token() is None
 
 
 def test_token_from_env_is_used_without_a_saved_one(home, monkeypatch):
@@ -236,6 +310,18 @@ def test_long_periods_are_read_in_parts(ind, at_1100):
     with pytest.raises(IndmoneyError, match="at most"):
         use_broker(lambda b: b.candles("NSE_2885", "ONE_MINUTE", "2025-01-20 09:15",
                                        "2026-02-12 10:00"))
+
+
+def test_a_candle_at_the_end_of_a_part_is_read_once(ind, at_1100):
+    """Seen on the real service: a part that ends at 09:15 includes the 09:15 candle."""
+    first = at_1100.replace(hour=9, minute=15) - timedelta(days=9)
+    ind.candles["NSE_2885"] = [(first + timedelta(days=d), d, 9, 0, d, 1) for d in (0, 7, 9)]
+
+    async def read(broker):
+        await broker.connect()
+        return await broker._quotes.candles("NSE_2885", 5, first, first + timedelta(days=9))
+
+    assert [row[1] for row in use_broker(read)] == [0, 7]  # parts are 7 days, the end is left out
 
 
 # --- through the agent ----------------------------------------------------------------

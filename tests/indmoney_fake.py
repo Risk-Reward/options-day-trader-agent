@@ -59,7 +59,18 @@ def fno_csv(symbol_format="{t}{d:%y}{m}{d:%d}{k}{s}", expiry_format="%Y-%m-%d %H
                         "INSTRUMENT_NAME": "OPTSTK", "TRADING_SYMBOL": text, "LOT_UNITS": 500,
                         "EXPIRY_DATE": expiry.strftime(expiry_format),
                         "STRIKE_PRICE": f"{strike:.5f}", "OPTION_TYPE": side})
-    rows.append(rows[0] | {"INSTRUMENT_NAME": "OPTIDX", "TRADING_SYMBOL": "NIFTY26AUG2523950CE"})
+    # The form that the real list had on 31 December 2026: no expiry day in the trading symbol
+    for expiry in (EXPIRY, EXPIRY + timedelta(days=7)):
+        for strike in range(23000, 25001, 50):
+            for side in ("CE", "PE"):
+                number += 1
+                rows.append(rows[0] | {
+                    "INSTRUMENT_NAME": "OPTIDX", "SECURITY_ID": number, "LOT_UNITS": 65,
+                    "TRADING_SYMBOL": f"NIFTY-{expiry:%b%Y}-{strike}-{side}",
+                    "EXPIRY_DATE": expiry.strftime(expiry_format),
+                    "STRIKE_PRICE": f"{strike:.5f}", "OPTION_TYPE": side})
+    rows.append(rows[-1] | {"SECURITY_ID": 1, "TRADING_SYMBOL": "BANKNIFTY-Jan2027-50000-CE"})
+    rows.append(rows[-2] | {"SECURITY_ID": 2, "TRADING_SYMBOL": "NIFTY-Xyz2027-25100-CE"})
     return _csv(rows)
 
 
@@ -83,6 +94,7 @@ class FakeIndmoney:
         self.tokens = {"token"}
         self.candles: dict[str, list] = {}  # code -> [(datetime, open, high, low, close, volume)]
         self.requests: list[tuple[str, str]] = []
+        self.locked = False
         self.broken = {"/user/profile"}  # seen on the real service
         self.windows: list[tuple[int, int]] = []
         fake = self
@@ -103,6 +115,11 @@ class FakeIndmoney:
                 fake.requests.append(("POST", self.path))
                 if self.path != "/generate/token" or self.headers["x-api-key"] != "client":
                     return self._answer(403, {"message": "Invalid client"})
+                if fake.locked:
+                    return self._answer(400, {"message": "Too many failed attempts. Locked for "
+                                                         "15 minutes."})
+                if body["mpin"] != "1234":
+                    return self._answer(400, {"message": "Invalid PIN."})
                 if body != {"mpin": "1234", "totp": "654321"}:
                     return self._answer(400, {"message": "Invalid TOTP code."})
                 fake.tokens = {"new-token"}
@@ -130,7 +147,7 @@ class FakeIndmoney:
                     rows = [
                         dict(zip("tohlcv", row, strict=True))
                         for row in fake.candles.get(code, [])
-                        if start <= row[0].timestamp() * 1000 < end
+                        if start <= row[0].timestamp() * 1000 <= end  # the real service includes the end
                     ]
                     for row in rows:
                         row["ts"] = int(row.pop("t").timestamp())

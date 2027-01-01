@@ -108,6 +108,12 @@ async def main():
         stop_watcher = StopWatcher(root_agent.find_agent("square_off").book)
         stop_watcher.start()
 
+    signal_task = None
+    if signals := root_agent.find_agent("square_off").nifty_signals:
+        # The agent opens the broker connection, as for the stop watcher.
+        book = root_agent.find_agent("square_off").book
+        signal_task = asyncio.create_task(signals.run(ready=lambda: book.is_connected))
+
     monitor = None
     if config.monitor.enabled and config.mode == "paper":
         monitor = TradeMonitor(root_agent.find_agent("square_off").book, config, read_watchlist)
@@ -165,6 +171,13 @@ async def main():
     finally:
         if stop_watcher:
             await stop_watcher.stop()
+        if signal_task:
+            signal_task.cancel()
+            await asyncio.gather(signal_task, return_exceptions=True)
+            try:  # so that the 15:00 exits are in the signal file
+                await asyncio.wait_for(signals.check(), 30)
+            except Exception as e:
+                logger.warning(f"Last NIFTY signal check failed: {e}")
         if monitor:
             await monitor.stop()
 

@@ -25,6 +25,10 @@ from odta.broker.paytm.instruments import (
 from odta.broker.paytm.session import PaytmError
 from odta.constants import IST
 
+# Keep this import here. On Windows, loading scipy hangs once the server reads its input, so an
+# import inside a tool made the first option chain of every start time out.
+from odta.tools.greeks import calculate_greeks
+
 logger = logging.getLogger("odta.paytm")
 
 INTERVALS = {
@@ -40,6 +44,7 @@ INTERVALS = {
 SEARCH_EXPIRIES = 2
 SEARCH_STRIKES = 10  # each side of the share price
 MAX_SEARCH_RESULTS = 100
+INDEX_OF = {"NIFTY": "NIFTY 50"}  # what the options are written on
 
 
 def _depth_price(row: dict, side: str) -> float | None:
@@ -159,7 +164,7 @@ class PaytmBroker:
                 if i.exchange == exchange and i.symbol.replace(" ", "").startswith(wanted)
             ]
         else:
-            raise PaytmError("exchange must be NSE (shares and indices) or NFO (stock options).")
+            raise PaytmError("exchange must be NSE (shares and indices) or NFO (options).")
         # A search for NIFTY can match more than the maximum: keep the main indices in it.
         matches.sort(key=lambda i: i.symbol.replace(" ", "") not in WATCHED_INDICES)
         return [self._describe(i) for i in matches[:MAX_SEARCH_RESULTS]]
@@ -167,11 +172,15 @@ class PaytmBroker:
     async def _near_the_money(
         self, underlying: str, options: list[Instrument]
     ) -> list[Instrument]:
-        spot = (await self.ltp("NSE", underlying, ""))["ltp"]
+        spot = await self._spot(underlying)
         chosen = []
         for expiry in sorted({o.expiry for o in options})[:SEARCH_EXPIRIES]:
             chosen += self._around(spot, [o for o in options if o.expiry == expiry], SEARCH_STRIKES)
         return chosen
+
+    async def _spot(self, underlying: str) -> float:
+        name = underlying.strip().upper()
+        return (await self.ltp("NSE", INDEX_OF.get(name, name), ""))["ltp"]
 
     @staticmethod
     def _around(spot: float, options: list[Instrument], each_side: int) -> list[Instrument]:
@@ -197,12 +206,12 @@ class PaytmBroker:
         await self.connect()
         options = self._master.options(underlying)
         if not options:
-            raise PaytmError(f"No stock options for {underlying}.")
+            raise PaytmError(f"No options for {underlying}.")
         expiries = sorted({o.expiry.isoformat() for o in options})
         expiry = expiry.strip() or expiries[0]
         if expiry not in expiries:
             raise PaytmError(f"expiry must be one of {', '.join(expiries)}.")
-        spot = (await self.ltp("NSE", underlying, ""))["ltp"]
+        spot = await self._spot(underlying)
         contracts = self._around(
             spot,
             [o for o in options if o.expiry.isoformat() == expiry],
@@ -246,8 +255,6 @@ class PaytmBroker:
 
 def _greeks(spot: float, contract: Instrument, entry: dict) -> dict:
     """Greeks at the middle of bid and ask, or at the last price if either is missing."""
-    from odta.tools.greeks import calculate_greeks  # scipy is slow to load
-
     bid, ask = entry["bid"], entry["ask"]
     premium = (bid + ask) / 2 if bid and ask else entry["ltp"]
     days = (contract.expiry - datetime.now(IST).date()).days
@@ -344,11 +351,11 @@ async def search_scrip(exchange: str, searchscrip: str) -> dict:
 
 @mcp.tool()
 async def get_option_chain(underlying: str, expiry: str = "", strikes: int = 5) -> dict:
-    """Get the option chain of a stock around the current price, with prices, bid, ask,
-    volume, open interest, lot size, implied volatility and Greeks.
+    """Get the option chain of a stock, or of NIFTY with INDmoney, around the current price, with
+    prices, bid, ask, volume, open interest, lot size, implied volatility and Greeks.
 
     Args:
-        underlying: Stock symbol (e.g., "RELIANCE")
+        underlying: Stock symbol (e.g., "RELIANCE"), or NIFTY
         expiry: Expiry as YYYY-MM-DD. Empty for the nearest one
         strikes: Strikes on each side of the current price, 1 to 10
     """

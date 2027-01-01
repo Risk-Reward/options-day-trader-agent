@@ -106,7 +106,7 @@ daily_session (SequentialAgent)
 
 *INDmoney* (`odta/broker/indmoney/`, paper mode only):
 - `server.py` subclasses the Paytm Money broker and serves the same tools, so `place_order` is simulated here too. A change to the Paytm Money server changes both
-- `login.py` asks for MPIN and TOTP code and stores only the token. That token could place orders (INDmoney has no read-only one), so never add an order call without the owner's approval
+- `login.py` asks for the TOTP code daily. The owner chose to keep the MPIN in the Windows password store (`keyring`). Never store the TOTP secret. That token could place orders (INDmoney has no read-only one), so never add an order call without the owner's approval
 - Candles come from INDmoney's history. `symboltoken` is INDmoney's scrip code, such as `NFO_51011`
 
 *Angel One*:
@@ -115,6 +115,15 @@ daily_session (SequentialAgent)
 - Connection: `McpToolset` with `StdioConnectionParams` spawning Python subprocess
 - Paper mode: `DRY_RUN_MODE=true` (real data, simulated execution)
 - Live mode: `DRY_RUN_MODE=false` + `mode: "live"` in config.yaml
+
+**What the agent trades** (`universe` in config.yaml):
+- `stocks`: F&O stock options, as in the tree above
+- `nifty`: NIFTY index options only. Paper mode and INDmoney only, which `AppConfig` enforces. There is no pre-market research, and the trader's model is called only while there is a new entry signal
+- `odta/nifty_signals.py` calculates the signals with fixed rules and no model, and writes `latest.json` and `YYYY-MM-DD.jsonl` in `~/.odta/signals`. It also runs alone: `python -m odta.nifty_signals`. The chart and the chat alerts read these files, so keep the field names
+- `odta/strategy/nifty_setups.py` holds the rules. They match the backtests in the playbook skill, so change one only with a new backtest
+- `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
+- `entry_exit_pair` lost money in its test. It is shown with `tradable: false` and must not be bought
+- `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
 
 **Risk Guardrails (Hardcoded, Non-Overridable):**
 - Enforced in `odta/risk/callbacks.py` via `before_tool_callback` on trader_agent
@@ -138,6 +147,7 @@ daily_session (SequentialAgent)
 - `trader.py` - Main LlmAgent with all tools + risk callback
 - `loop_controller.py` - BaseAgent for time/P&L checks, adaptive sleep logic
 - `eod.py` - End-of-day square off and diary writing
+- `llm.py` - The Gemini model of every agent. It retries overloads (503), timeouts and per-minute quotas. If they last, or the daily quota is used up, the agent's turn is skipped, and the loop, stops and square-off go on. The trader does not trade without a watchlist
 - `news.py` - Isolated LlmAgent for news. `news.source` picks `nse_filings` (default, free) or `google_search` (needs a billed Gemini key, and must be in a separate agent)
 
 **odta/tools/**: Native Python tools (not MCP)
@@ -166,6 +176,7 @@ daily_session (SequentialAgent)
 
 **odta/skills/**: ADK skills the trader loads at run time with `load_skill`
 - `index-option-playbook/` - Tested index option setups, the cost check, and signals to log
+- `nifty-*/` - What each agent behind the NIFTY signals does. Loaded with `universe: nifty` only
 
 **odta/db/**: Database layer
 - `schema.py` - DDL for sequences and tables, migration logic
@@ -246,6 +257,9 @@ guardrails:
   max_lots_per_order: 1
   square_off_time: "15:00"
   pre_market_start: "08:45"
+universe: "nifty"  # or "stocks"
+nifty:
+  entries: "signals"  # or "none"
 news:
   source: "nse_filings"  # or "google_search"
 mode: "paper"  # or "live"
@@ -254,7 +268,7 @@ mode: "paper"  # or "live"
 **.env** (secrets, never commit):
 - `GOOGLE_API_KEY` - Gemini API key
 - `PAYTM_API_KEY`, `PAYTM_API_SECRET` - Used by the Paytm Money login only
-- `INDMONEY_CLIENT_ID` - Used by the INDmoney login. `INDMONEY_ACCESS_TOKEN` is the alternative without TOTP
+- `INDMONEY_CLIENT_ID` - Optional: the INDmoney login asks for it once and keeps it in `~/.odta`. `INDMONEY_ACCESS_TOKEN` is the alternative without TOTP
 - `ANGEL_ONE_*` - Broker credentials (used by MCP server subprocess)
 - `DRY_RUN_MODE` - "true" for paper, "false" for live (also set in config.yaml mode)
 

@@ -1,8 +1,8 @@
 """Daily INDmoney login: python -m odta.broker.indmoney.login
 
-Asks for the MPIN and the 6-digit code from your authenticator app, and keeps only the
-token they give, which expires at 07:00 IST. Then it checks that prices and candles arrive.
-Use --check to test the login without logging in again.
+Asks for the 6-digit code from your authenticator app, and the first time also for the Client
+ID and the MPIN. The token expires at 07:00 IST. Then it checks that prices and candles arrive.
+Use --check to test the login without logging in again, --forget to remove what is stored.
 """
 
 import argparse
@@ -17,25 +17,56 @@ from odta.broker.indmoney import session as ind_session
 from odta.broker.indmoney.api import DataClient, generate_token, verify_login
 from odta.broker.indmoney.instruments import IndInstrument
 from odta.broker.indmoney.server import IndmoneyBroker
-from odta.broker.indmoney.session import IndmoneyError, LoginRequired
+from odta.broker.indmoney.session import (
+    TOKEN_PAGE,
+    ClientRefused,
+    IndmoneyError,
+    LoginRequired,
+)
 from odta.broker.paytm.session import PaytmError
 from odta.constants import IST
 
-TOKEN_PAGE = "https://www.indstocks.com/app/api-trading/access-tokens"
+MAX_TRIES = 3  # INDmoney locks the login for 15 minutes after five wrong codes
+
+
+def _ask_client_id() -> str:
+    print(f"First login on this computer. Copy the Client ID from {TOKEN_PAGE}")
+    print("(it appears there after 'Setup TOTP'). You are asked for it only once.")
+    return input("Client ID: ").strip().strip("\"'")
 
 
 def log_in() -> None:
-    client_id = ind_session.setting("INDMONEY_CLIENT_ID")
-    if not client_id:
-        raise IndmoneyError(
-            f"Set INDMONEY_CLIENT_ID in the .env file first. It is shown on {TOKEN_PAGE} "
-            "after the TOTP setup."
-        )
-    print("Log in to INDmoney. What you type is not shown and not saved.")
-    mpin = getpass.getpass("MPIN: ").strip()
-    code = getpass.getpass("6-digit code from the authenticator app: ").strip().replace(" ", "")
-    ind_session.save(*generate_token(client_id, mpin, code))
-    print("Logged in until 07:00.\n")
+    """Ask for the code, and for the MPIN if it is not stored. Ask again if refused."""
+    client_id = ind_session.client_id()
+    for tries_left in reversed(range(MAX_TRIES)):
+        client_id = client_id or _ask_client_id()
+        print("Log in to INDmoney. What you type is not shown.")
+        mpin = stored = ind_session.saved_mpin(client_id)
+        if not mpin:
+            print("The MPIN is asked for once, then kept in this computer's password store.")
+            mpin = getpass.getpass("MPIN: ").strip()
+        code = getpass.getpass("6-digit code from the authenticator app: ").replace(" ", "")
+        try:
+            token, expires = generate_token(client_id, mpin, code.strip())
+            break
+        except ClientRefused as e:
+            ind_session.forget_client_id()
+            client_id, problem = "", e
+        except IndmoneyError as e:
+            problem = e
+            if "PIN" in str(e):  # never send a refused MPIN again: that can lock the account
+                ind_session.forget_mpin(client_id)
+            if "lock" in str(e).lower():
+                tries_left = 0
+        print(f"\n{problem}\n")
+        if not tries_left:
+            raise LoginRequired("Not logged in.") from problem
+    ind_session.save(token, expires)
+    ind_session.save_client_id(client_id)
+    if not stored and not ind_session.save_mpin(client_id, mpin):
+        print("This computer has no password store, so the MPIN is asked for every time.")
+    until = datetime.fromtimestamp(expires, IST)
+    print(f"Logged in until {until.strftime('%d %b %H:%M')}.\n")
 
 
 def ensure_login() -> None:
@@ -43,7 +74,7 @@ def ensure_login() -> None:
     try:
         verify_login()
     except LoginRequired:
-        if not (sys.stdin.isatty() and ind_session.setting("INDMONEY_CLIENT_ID")):
+        if not sys.stdin.isatty():
             raise
         log_in()
         verify_login()
@@ -132,8 +163,15 @@ async def check() -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Log in to INDmoney for today.")
     parser.add_argument("--check", action="store_true", help="only test the login")
+    parser.add_argument("--forget", action="store_true", help="remove the MPIN, ID and token")
     args = parser.parse_args()
     load_dotenv()
+    if args.forget:
+        ind_session.forget_mpin(ind_session.client_id())
+        ind_session.forget_client_id()
+        ind_session.forget()
+        print("Removed the stored MPIN, Client ID and token.")
+        return 0
     try:
         if not args.check:
             log_in()

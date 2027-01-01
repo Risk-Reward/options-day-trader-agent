@@ -56,6 +56,22 @@ The pairs lost Rs 53 and Rs 47 per trade before costs, so cheaper trading would 
 from April 2015 to 21 May 2021 they made nothing either. The first-hour trend did move on, by
 0.12% per trade before costs in those years, but not from 2021 on.
 
+## Small capital, premium up to 145 and a loss limit of Rs 1,000
+
+NIFTY, 24 May 2021 to 2023 (the overnight call to 2 July 2026). Rules and the seven spread tests: `docs/strategies/small_capital.md`.
+
+| Setup | Trades | Rs per trade | 95% range |
+|---|---|---|---|
+| 15-minute direction, 5-minute pullback entry | 1,131 | -109 | -177 to -39 |
+| 15-minute direction, 5-minute breakout entry | 769 | -105 | -216 to 21 |
+| Indicator stack | 307 | 188 | -57 to 444 |
+| Indicator stack, 2024 to 2 July 2026 | 262 | 7 | -327 to 357 |
+| Indicator stack with 15-minute agreement | 201 | 278 | -18 to 589 |
+| The same, 2024 to 2 July 2026 | 168 | -137 | -486 to 271 |
+| Fade the 10-day trend | 205 | -172 | -462 to 147 |
+| Entry and exit pair, 1-minute candles | 315 | -132 | -207 to -44 |
+| Call bought at 15:15, sold at 09:20 | 1,200 | -97 | -262 to 72 |
+
 ## J Law pullback, index only
 
 Uptrend, then a pullback to the 20-day average. Move from 09:31, in % of the index, before any option

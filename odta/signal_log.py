@@ -36,7 +36,9 @@ def snapshot(latest: dict, live: dict) -> dict:
     """
     agents = latest.get("agents") or {}
     state, chain = agents.get("market_state") or {}, agents.get("option_chain") or {}
-    reading = chain.get("reading") or {}
+    # The ratio of the strikes near the money differs from the one of the whole expiry, which NSE and
+    # other sites show. So both are kept, each under its own name.
+    reading, whole = chain.get("reading") or {}, chain.get("all_strikes") or {}
     nifty = live.get("indices", {}).get("NIFTY", {})
     vix, breadth = live.get("india_vix", {}), live.get("breadth", {})
     found = {
@@ -53,8 +55,11 @@ def snapshot(latest: dict, live: dict) -> dict:
         "trend_10_days": state.get("state"),
         "support": latest.get("support"),
         "resistance": latest.get("resistance"),
-        "chain_time": chain.get("time") if reading else None,
-        "chain": chain.get("summary") if reading else None,
+        "chain_time": chain.get("time") if reading or whole else None,
+        "chain": chain.get("summary") if reading or whole else None,
+        "expiry_put_call_ratio": whole.get("pcr"),
+        "expiry_largest_put_strike": whole.get("largest_put_strike"),
+        "expiry_largest_call_strike": whole.get("largest_call_strike"),
         "put_call_ratio": reading.get("pcr"),
         "largest_put_strike": reading.get("put_wall"),
         "largest_call_strike": reading.get("call_wall"),
@@ -93,6 +98,15 @@ def write(folder: Path) -> None:
         raise OSError("; ".join(problems))
 
 
+NEAR = "nearest 21 strikes"  # 10 on each side of the money, as nifty_signals.py asks for
+OI_COLUMNS = {
+    "expiry_put_call_ratio": "Put-call ratio, whole expiry",
+    "expiry_largest_put_strike": "Largest put OI strike, whole expiry",
+    "expiry_largest_call_strike": "Largest call OI strike, whole expiry",
+    "put_call_ratio": f"Put-call ratio, {NEAR}",
+    "largest_put_strike": f"Largest put OI strike, {NEAR}",
+    "largest_call_strike": f"Largest call OI strike, {NEAR}",
+}
 SIGNAL_COLUMNS = {
     "date": "Date", "time": "Time (IST)", "confidence": "Confidence %", "setup": "Rule",
     "side": "Side", "option_symbol": "Option", "expiry": "Expiry", "quantity": "Lot size",
@@ -102,9 +116,7 @@ SIGNAL_COLUMNS = {
     "support": "Support", "resistance": "Resistance", "previous_high": "Yesterday high",
     "previous_low": "Yesterday low", "india_vix": "India VIX", "stocks_up": "Stocks up",
     "stocks_down": "Stocks down", "nifty_time": "Nifty change, VIX and stocks at",
-    "chain_check": "Option chain check", "put_call_ratio": "Put-call ratio",
-    "largest_put_strike": "Largest put OI strike", "largest_call_strike": "Largest call OI strike",
-    "chain": "Option chain and OI", "exit_time": "Exit time", "exit_premium": "Exit premium",
+    "chain_check": "Option chain check", **OI_COLUMNS, "chain": "Option chain and OI", "exit_time": "Exit time", "exit_premium": "Exit premium",
     "exit_reason": "Exit reason", "result": "Result for 1 lot before costs (Rs)",
 }
 DAY_COLUMNS = {
@@ -114,8 +126,7 @@ DAY_COLUMNS = {
     "support": "Support", "resistance": "Resistance", "india_vix": "India VIX",
     "india_vix_change_percent": "India VIX change %", "stocks_up": "Stocks up",
     "stocks_down": "Stocks down", "chain_time": "Option chain at",
-    "put_call_ratio": "Put-call ratio", "largest_put_strike": "Largest put OI strike",
-    "largest_call_strike": "Largest call OI strike", "chain": "Option chain and OI",
+    **OI_COLUMNS, "chain": "Option chain and OI",
     "signals": "Signals", "highest_confidence": "Highest confidence %",
     f"signals_above_{LOG_ABOVE}": f"Signals above {LOG_ABOVE}%",
 }

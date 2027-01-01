@@ -90,6 +90,17 @@ class Broker:
         ]}
 
 
+def chain_rows(puts=1000, calls=1000, **changes) -> list:
+    """10 strikes on each side of 23,950. changes: put_change, call_change, premium."""
+    return [
+        {"tradingsymbol": f"{k}{s}", "symboltoken": f"{k}{s}", "strike": k, "option_type": s,
+         "ltp": 100.0, "lot_size": 65, "previous_close": changes.get("before", 100.0),
+         "oi": (puts if s == "PE" else calls) + (500 if k == (23800 if s == "PE" else 24000) else 0),
+         "change_oi": changes.get("put_change" if s == "PE" else "call_change", 0)}
+        for k in range(23450, 24451, 50) for s in ("CE", "PE")
+    ]
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     monkeypatch.setenv("ODTA_HOME", str(tmp_path / "home"))
@@ -344,7 +355,8 @@ def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock):
     assert {"index_stop", "index_target", "exit_rule"} <= shown["pair"].keys()
     assert not shown["pair"]["tradable"] and shown["pair"]["evidence"]["high"] < 0
     assert all(s["setup"] != team.PAIR for s in signals.entries() + state["open_signals"])
-    assert set(state["agents"]) == {"levels", "market_state", "fake_move", "entry_exit_pair", "risk"}
+    assert set(state["agents"]) == {"levels", "market_state", "fake_move", "entry_exit_pair", "option_chain",
+                                    "risk"}
 
     clock.current += timedelta(minutes=5)
     broker.today = minutes(TODAY, prices + [23880] * 5)
@@ -364,6 +376,56 @@ def test_after_a_loss_the_next_stop_is_nearer(folder, set_clock):
     state = asyncio.run(signals.check())
     signal = next(s for s in state["open_signals"] if s["setup"] == rules.PIVOT)
     assert signal["loss_at_stop"] == 3700  # Rs 5,000 less the Rs 1,300 lost
+
+
+def test_the_chain_check_is_recorded_and_blocks_nothing(folder, set_clock):
+    set_clock(9, 46)
+    broker = Broker(dip_and_recovery()[:31])
+    plain = broker.get_option_chain
+    state = asyncio.run(NiftySignals(broker.call).check())
+    assert state["agents"]["option_chain"]["CE"] == "unknown"  # this chain has no open interest
+    assert events(folder)[0]["chain_check"] == "unknown"
+
+    (folder / "2026-02-12.jsonl").unlink()
+    broker.get_option_chain = lambda **a: plain(**a) | {"contracts": chain_rows(puts=500, calls=1500)}
+    state = asyncio.run(NiftySignals(broker.call).check())
+    entry = next(e for e in events(folder) if e["setup"] == rules.PIVOT)
+    assert (state["action"], entry["side"], entry["chain_check"]) == ("ENTER", "CE", "against")
+    assert entry["chain"]["pcr"] < 0.8
+
+
+def test_the_largest_strikes_are_followed_through_the_day(folder, set_clock):
+    clock = set_clock(9, 46)
+    prices = dip_and_recovery()
+    broker = Broker(prices[:31])
+    plain, rows = broker.get_option_chain, chain_rows()
+    broker.get_option_chain = lambda **a: plain(**a) | {"contracts": rows}
+    signals = NiftySignals(broker.call)
+    asyncio.run(signals.check())
+    asyncio.run(signals.check())
+    saved = folder / "2026-02-12-oi.jsonl"
+    assert len(saved.read_text().splitlines()) == 1
+
+    clock.current += timedelta(minutes=5)
+    broker.today = minutes(TODAY, prices[:36])
+    next(r for r in rows if (r["strike"], r["option_type"]) == (24200, "CE"))["oi"] = 9000
+    state = asyncio.run(NiftySignals(broker.call).check())  # also after a restart
+    moved = state["agents"]["option_chain"]["shift"]
+    assert (moved["since"], moved["support"], moved["resistance"]) == ("09:46", 0, 200)
+    assert "resistance moved from 24,000 to 24,200" in moved["summary"]
+    assert len(saved.read_text().splitlines()) == 2
+
+    # It stays live after 15:00, when no entry is possible, and a failure there changes nothing else
+    clock.current = clock.current.replace(hour=15, minute=10)
+    state = asyncio.run(NiftySignals(broker.call).check())
+    assert (state["action"], state["agents"]["option_chain"]["time"]) == ("NO_TRADE", "15:10:00")
+    assert saved.read_text().splitlines()[-1].startswith('{"time": "15:10"')
+
+    def down(**a):
+        raise BrokerError("down")
+
+    broker.get_option_chain = down
+    assert "Past 15:00" in asyncio.run(NiftySignals(broker.call).check())["reason"]
 
 
 def test_every_agent_has_a_skill():

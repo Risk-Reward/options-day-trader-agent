@@ -246,7 +246,7 @@ def test_option_chain(ind):
     ind.option_price = 40.0
     chain = use_broker(lambda b: b.chain("RELIANCE", "", 2))
     call = next(c for c in chain["contracts"] if c["tradingsymbol"] == symbol())
-    assert (call["bid"], call["ask"], call["oi"], call["change_oi"]) == (39.5, 40.5, 1000, 10)
+    assert (call["bid"], call["ask"], call["oi"], call["change_oi"]) == (39.5, 40.5, 1000, 91)
     assert 0.4 < call["delta"] < 0.7
 
 

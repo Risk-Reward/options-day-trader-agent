@@ -121,7 +121,7 @@ daily_session (SequentialAgent)
 - `nifty`: NIFTY index options only. Paper mode and INDmoney only, which `AppConfig` enforces. There is no pre-market research, and the trader's model is called only while there is a new entry signal
 - `odta/nifty_signals.py` calculates the signals with fixed rules and no model, and writes `latest.json` and `YYYY-MM-DD.jsonl` in `~/.odta/signals`. It also runs alone: `python -m odta.nifty_signals`. The chart and the chat alerts read these files, so keep the field names
 - `odta/strategy/nifty_setups.py` holds the rules. They match the backtests in the playbook skill, so change one only with a new backtest
-- `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
+- `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. `odta/strategy/option_chain.py` is a sixth: it says whether the option chain is for, against or mixed, is recorded with each signal, and blocks nothing because it failed its test. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
 - `entry_exit_pair` lost money in its test. It is shown with `tradable: false` and must not be bought
 - `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
 

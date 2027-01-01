@@ -64,7 +64,8 @@ def page(browser):
 def write(folder, *events, checked=None):
     checked = checked or datetime.now().isoformat()
     (folder / "latest.json").write_text(json.dumps(
-        {"checked_at": checked, "action": "NO_TRADE", "reason": "No setup gives a signal now"}
+        {"checked_at": checked, "action": "NO_TRADE", "reason": "No setup gives a signal now",
+         "previous_high": 25160.5, "support": 24985.2, "resistance": None}
     ))
     lines = "".join(json.dumps(e) + "\n" for e in events)
     (folder / "2027-01-01.jsonl").write_text(lines + '{"id": "half')
@@ -144,10 +145,51 @@ def test_page_without_chart_waits(page, run):
 
 def test_status_of_a_stopped_agent(tmp_path):
     write(tmp_path, ENTER, checked=(NOW - timedelta(minutes=9)).isoformat())
-    status, events = read_signals(tmp_path, NOW)
+    status, _, events = read_signals(tmp_path, NOW)
     assert status.startswith("Agent is not running")
     assert [e["id"] for e in events] == ["a"]
 
 
 def test_no_signal_files(tmp_path):
-    assert read_signals(tmp_path, NOW) == ("Agent has not written a signal yet", [])
+    assert read_signals(tmp_path, NOW) == ("Agent has not written a signal yet", {}, [])
+
+
+def test_levels_of_the_agent_are_labelled_apart_from_the_official_ones(run, page):
+    run()
+    drawn = texts(page)
+    assert any("previous day high (official)" in t for t in drawn)
+    assert any("previous day high before 15:30" in t for t in drawn)
+    assert "Support: nearest for the agent" in drawn
+
+
+def test_candle_size_picked_by_the_person_is_kept(run, page):
+    page.route("**/*", lambda route: route.fulfill(content_type="text/html", body=PAGE))
+    page.goto("https://chart.test/")
+    run()
+    page.evaluate("document.querySelector('iframe').contentWindow.tradingViewApi"
+                  ".activeChart().setResolution('15', () => {})")
+    run()
+    page.reload()
+    run()
+    assert page.evaluate("document.querySelector('iframe').contentWindow.tradingViewApi"
+                         ".activeChart().resolution()") == "15"
+
+
+def test_close_lines_do_not_share_a_label_place(run, page):
+    run(ENTER | {"index_stop": 25009.5, "index_target": 25010.5})
+    places = [(s["overrides"]["horzLabelsAlign"], s["overrides"]["vertLabelsAlign"])
+              for s in page.evaluate("drawnShapes()") if s["text"] in ("Stop-loss", "Target")
+              or "premium stop" in s["text"]]
+    assert len(places) == len(set(places)) == 3
+
+
+def test_browser_sandbox_stays_on(monkeypatch, tmp_path):
+    from odta.monitor import indmoney_chart
+
+    class Chromium:
+        def launch_persistent_context(self, **options):
+            return options
+
+    monkeypatch.setattr(indmoney_chart, "home", lambda: tmp_path)
+    options = indmoney_chart.open_browser(type("P", (), {"chromium": Chromium()}))
+    assert options["chromium_sandbox"] is True

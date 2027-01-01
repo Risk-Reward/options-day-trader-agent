@@ -1,5 +1,5 @@
 // Runs inside INDmoney's public Nifty chart page. Draws only: it never clicks and never touches orders.
-// Called again and again with {resolution, view, latest, events}. Returns a status, or {waiting: reason}.
+// Called again and again with {resolution, view, status, agent, events, settle}. Returns a status, or {waiting: reason}.
 async (input) => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const frame = document.querySelector('iframe[id^=tradingview]');
@@ -21,7 +21,14 @@ async (input) => {
     }
   };
 
+  const saved = value => {  // the candle size the person picked in this tab, kept over a reload
+    try {
+      if (value) sessionStorage.setItem('odta-resolution', value);
+      return sessionStorage.getItem('odta-resolution');
+    } catch (e) { return null; }
+  };
   let s = window.__odta;
+  if (s && chart.resolution() !== s.resolution) saved(s.resolution = chart.resolution());
   if (!s || s.day !== today) {
     for (const item of Object.values(s ? s.drawn : {})) try { chart.removeEntity(item.id); } catch (e) {}
     await wait(input.settle);
@@ -38,9 +45,11 @@ async (input) => {
       {price: Math.min(...rows.map(r => r.l)), name: name + ' low'}];
     const month = n => closed.filter(c => day(c.t) > since(n));
     s = {day: today, drawn: {}, refreshed: now, levels: [
-      ...span('previous day', closed.slice(-1)), ...span('5-day', closed.slice(-5)),
+      ...span('previous day', closed.slice(-1)).map(l => ({...l, name: l.name + ' (official)'})), ...span('5-day', closed.slice(-5)),
       ...span('1-month', month(1)), ...span('2-month', month(2)), ...span('3-month', month(3))]};
-    await show(input.resolution);
+    s.resolution = saved() || input.resolution;
+    await show(s.resolution);
+    s.resolution = chart.resolution();
     try { api.applyOverrides({'paneProperties.topMargin': 15, 'paneProperties.bottomMargin': 10}); } catch (e) {}
     const rows = await candles(), days = [...new Set(rows.map(r => day(r.t)))];
     const shown = rows.filter(r => r.t >= rows[0].t && day(r.t) >= days[Math.max(0, days.length - input.view)]);
@@ -61,7 +70,16 @@ async (input) => {
     levels.push({price: Math.max(...mine.map(r => r.h)), name: "today's high", high: true},
                 {price: Math.min(...mine.map(r => r.l)), name: "today's low"});
   }
-  if (chart.resolution() === '5') {
+  const agent = input.agent;
+  // The agent's setups leave out the 15:30 candle, which holds the official close, as their tests did.
+  const add = (value, name, high) => {
+    if (value != null && !levels.some(l => Math.abs(l.price - value) < 0.05)) levels.push({price: value, name, high});
+  };
+  add(agent.previous_high, "previous day high before 15:30 (agent's entry rules)", true);
+  add(agent.previous_low, "previous day low before 15:30 (agent's entry rules)");
+  add(agent.resistance, 'nearest for the agent', true);
+  add(agent.support, 'nearest for the agent');
+  if (agent.support == null && agent.resistance == null && chart.resolution() === '5') {
     const done = mine.filter(r => r.t + 300 <= now), lows = [], highs = [];
     for (let i = 2; i < done.length - 2; i++) {
       const near = [i - 2, i - 1, i + 1, i + 2].map(j => done[j]), after = done.slice(i + 1), c = done[i];
@@ -105,10 +123,28 @@ async (input) => {
     }
   }
 
+  // Labels: trades in the middle, levels at the right, and elsewhere if another label is too close.
+  let span = Math.max(...rows.slice(-75).map(r => r.h)) - Math.min(...rows.slice(-75).map(r => r.l));
+  try {
+    const seen = chart.getPanes()[0].getMainSourcePriceScale().getVisiblePriceRange();
+    span = seen.to - seen.from;
+  } catch (e) {}
+  const height = Math.max(span, 1) * 20 / Math.max(frame.clientHeight - 120, 200), taken = [];
+  const lines = Object.values(wanted).filter(w => w.kind === 'line');
+  const order = {center: ['center', 'left', 'right'], right: ['right', 'left', 'center']};
+  for (const line of lines.sort((a, b) => (a.dashed ? 1 : 0) - (b.dashed ? 1 : 0) || b.price - a.price)) {
+    const slots = order[line.align].flatMap(align => [[align, 'bottom', 0.5], [align, 'top', -0.5]]);
+    const free = ([align, , side]) =>
+      taken.every(t => t.align !== align || Math.abs(t.at - line.price - side * height) >= height * 0.95);
+    const [align, vertical, side] = slots.find(free) || slots[0];
+    Object.assign(line, {align, vertical});
+    taken.push({align, at: line.price + side * height});
+  }
+
   const present = new Set(chart.getAllShapes().map(shape => shape.id));
   for (const [key, item] of Object.entries(s.drawn)) {
     const want = wanted[key];
-    if (want && want.text === item.text && present.has(item.id)) continue;
+    if (want && want.text === item.text && want.align === item.align && want.vertical === item.vertical && present.has(item.id)) continue;
     if (present.has(item.id)) chart.removeEntity(item.id);
     delete s.drawn[key];
   }
@@ -118,20 +154,23 @@ async (input) => {
     const id = w.kind === 'line'
       ? await chart.createShape({time: lastCandle.t, price: w.price}, {...base, shape: 'horizontal_line', overrides: {
           linecolor: w.color, textcolor: w.color, linewidth: 2, linestyle: w.dashed ? 2 : 0, showLabel: true,
-          horzLabelsAlign: w.align, vertLabelsAlign: 'bottom', fontsize: 12}})
+          horzLabelsAlign: w.align, vertLabelsAlign: w.vertical, fontsize: 12}})
       : await chart.createShape({time: w.time, price: w.price}, {...base, shape: w.kind, overrides: {
           color: w.color, arrowColor: w.color, fontsize: 13}});
-    s.drawn[key] = {id, text: w.text};
+    s.drawn[key] = {id, text: w.text, align: w.align, vertical: w.vertical};
   }
 
   let box = document.getElementById('odta-status');
   if (!box) {
     box = document.createElement('div');
     box.id = 'odta-status';
-    box.style.cssText = 'position:fixed;left:70px;bottom:48px;z-index:99999;max-width:60vw;padding:6px 10px;border-radius:6px;' +
-      'background:#131722;color:#fff;font:13px/1.4 sans-serif;pointer-events:none';
+    box.style.cssText = 'position:fixed;z-index:99999;max-width:46vw;padding:4px 10px;border-radius:6px;opacity:.9;' +
+      'background:#131722;color:#fff;font:12px/1.4 sans-serif;pointer-events:none';
     document.body.appendChild(box);
   }
+  const place = frame.getBoundingClientRect();
+  box.style.top = place.top + 46 + 'px';
+  box.style.right = innerWidth - place.right + 90 + 'px';
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
   box.textContent = `${input.status} | Last candle on this chart: ${candle} | Paper only. No tested Nifty setup has made money after costs.`;
   return {last: candle, price, drawn: Object.values(s.drawn).map(d => d.text)};

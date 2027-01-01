@@ -24,14 +24,18 @@ STALE = timedelta(minutes=2)
 SCRIPT = Path(__file__).with_name("indmoney_chart.js")
 
 
-def read_signals(folder: Path, now: datetime) -> tuple[str, list[dict]]:
-    """What to say about the agent, and today's entries and exits."""
+def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
+    """What to say about the agent, the levels it uses, and today's entries and exits."""
+    agent = {}
     try:
         latest = json.loads((folder / "latest.json").read_text(encoding="utf-8"))
         checked = datetime.fromisoformat(latest["checked_at"])
+        if checked.date() == now.date():
+            agent = {key: latest.get(key) for key in ("previous_high", "previous_low")}
         if now - checked > STALE:
             status = f"Agent is not running (last check {checked:%d %b %H:%M})"
         else:
+            agent |= {key: latest.get(key) for key in ("support", "resistance")}
             action = str(latest["action"]).replace("_", " ")
             status = f"Agent {checked:%H:%M}: {action}. {latest['reason']}"
     except (OSError, ValueError, KeyError, TypeError):
@@ -48,14 +52,14 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, list[dict]]:
                 events.append(event)
         except (ValueError, AttributeError):  # the last line may still be being written
             continue
-    return status, events
+    return status, agent, events
 
 
 def mark(page, view: tuple[str, int], folder: Path, settle: int = 2000) -> dict:
-    status, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
+    status, agent, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
     resolution, days = view
     return page.evaluate(SCRIPT.read_text(encoding="utf-8"), {
-        "resolution": resolution, "view": days, "status": status, "events": events,
+        "resolution": resolution, "view": days, "status": status, "agent": agent, "events": events,
         "settle": settle,
     })
 
@@ -64,7 +68,7 @@ def open_browser(playwright):
     from playwright.sync_api import Error
 
     options = {"user_data_dir": str(home() / "chart-browser"), "headless": False,
-               "no_viewport": True, "args": ["--start-maximized"]}
+               "no_viewport": True, "chromium_sandbox": True, "args": ["--start-maximized"]}
     for channel in ("msedge", "chrome"):
         try:
             return playwright.chromium.launch_persistent_context(channel=channel, **options)

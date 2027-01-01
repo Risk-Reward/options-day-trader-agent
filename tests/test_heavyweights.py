@@ -31,7 +31,7 @@ def test_the_average_is_weighted_and_stands_next_to_nifty():
     assert found["average"] == round(-(44.60 - 4.19) / 44.60, 2)
     assert (found["group"], found["nifty"]["group"], found["agree"]) == ("PUT", "CALL", False)
     assert "they differ" in found["summary"] and "NEUTRAL: LT" in found["summary"]
-    assert "HDFCBANK" in table(found)
+    assert "HDFCBANK" in table(found) and "cover all expiries" in table(found)
 
 
 def test_no_average_without_all_seven():

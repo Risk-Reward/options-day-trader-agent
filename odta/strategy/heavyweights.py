@@ -103,7 +103,7 @@ def table(found: dict) -> str:
             f"{name:11}{cells[0]:>7}{cells[1]:>8}{cells[2]:>8}{cells[3]:>6}  "
             f"{s['group'] or '-':8}{s['build_up'] or s.get('problem') or '-'}"
         )
-    return "\n".join([*rows, found["summary"]])
+    return "\n".join([*rows, "OI and PCR (put-call ratio) cover all expiries.", found["summary"]])
 
 
 def _cell(value, form: str) -> str:

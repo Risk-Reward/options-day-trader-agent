@@ -19,6 +19,9 @@ The average of the two parts puts each stock in `group`: CALL from +0.5, PUT fro
 `average` weights the groups with the index: CALL above +0.25, PUT below -0.25, else NEUTRAL. `nifty` is the
 same reading for Nifty itself, and `agree` says whether the two match. `average` is empty if a stock is missing.
 
+`pcr` is the put-call ratio of all strikes and all expiries together. It has no vote, and it is not the ratio in
+`agents.option_chain`, which covers one expiry.
+
 `news` lists company filings only. Oil, war, central banks and other press news are not in it. After big news
 the open interest can be out of date.
 

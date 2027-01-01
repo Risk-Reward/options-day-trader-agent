@@ -66,7 +66,7 @@ def read(contracts: list[dict], spot: float) -> dict | None:
         "put_oi_change": round(added["PE"]),
         "votes": {
             "pcr": (pcr >= PCR_UP) - (pcr <= PCR_DOWN),
-            "oi_change": _larger(added["PE"] - added["CE"], abs(added["PE"]) + abs(added["CE"])),
+            "oi_change": larger(added["PE"] - added["CE"], abs(added["PE"]) + abs(added["CE"])),
             "walls": (place < EDGE) - (place > 1 - EDGE),
             "premium": _premium_vote(changed, spot),
         },
@@ -84,10 +84,10 @@ def _premium_vote(contracts: list[dict], spot: float) -> int:
         bought = now > before
         up += c["change_oi"] * (1 if bought == (c["option_type"] == "CE") else -1)
         total += c["change_oi"]
-    return _larger(up, total)
+    return larger(up, total)
 
 
-def _larger(difference: float, total: float) -> int:
+def larger(difference: float, total: float) -> int:
     if not total:
         return 0
     return (difference / total > SHARE) - (difference / total < -SHARE)
@@ -147,20 +147,31 @@ def shift(first: dict, now: dict) -> dict:
             "summary": f"Since {first['time']}: {', '.join(parts)}"}
 
 
-def view(contracts: list[dict], spot: float) -> dict:
-    """The chain check for both sides, as one more agent's answer."""
+def view(contracts: list[dict], spot: float, all_strikes: dict | None = None) -> dict:
+    """The chain check for both sides, as one more agent's answer.
+
+    The votes use only the strikes near the money, as in the test. all_strikes has the ratio and the
+    largest strikes of the whole expiry, which other sites show. It is for reading, not for voting.
+    """
     reading = read(contracts, spot)
     result = {"CE": verdict(reading, "CE"), "PE": verdict(reading, "PE"), "reading": reading,
               "blocks_entries": False, "evidence": EVIDENCE,
-              "open_interest": open_interest(contracts, spot)}
+              "open_interest": open_interest(contracts, spot), "all_strikes": all_strikes}
     if reading is None:
         return result | {"summary": "Too little open interest data to read the option chain"}
     built = [
         f"{side}: {found['build_up']} (points {found['points']})"
         for side, found in result["open_interest"].items() if found["build_up"]
     ]
+    near = len({c["strike"] for c in contracts})
+    whole = "" if not all_strikes else (
+        f" Whole expiry: PCR {all_strikes['pcr']:.2f}, largest put OI "
+        f"{all_strikes['largest_put_strike']:,.0f}, largest call OI "
+        f"{all_strikes['largest_call_strike']:,.0f}."
+    )
     return result | {"summary": (
-        f"Call: {result['CE']}, put: {result['PE']}. PCR {reading['pcr']:.2f}, largest put OI "
-        f"{reading['put_wall']:,.0f}, largest call OI {reading['call_wall']:,.0f}"
+        f"Call: {result['CE']}, put: {result['PE']}.{whole} Nearest {near} strikes: PCR "
+        f"{reading['pcr']:.2f}, largest put OI {reading['put_wall']:,.0f}, largest call OI "
+        f"{reading['call_wall']:,.0f}"
         + "".join(f". {text.capitalize()}" for text in built)
     )}

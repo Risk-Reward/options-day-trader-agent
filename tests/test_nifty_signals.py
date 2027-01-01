@@ -428,6 +428,33 @@ def test_the_largest_strikes_are_followed_through_the_day(folder, set_clock):
     assert "Past 15:00" in asyncio.run(NiftySignals(broker.call).check())["reason"]
 
 
+def test_the_heaviest_stocks_are_shown_and_change_no_signal(folder, set_clock, monkeypatch):
+    async def no_news(*args, **kwargs):
+        return {"status": "error", "reason": "down"}
+
+    monkeypatch.setattr("odta.nifty_signals.get_company_news", no_news)
+    set_clock(9, 46)
+    broker = Broker(dip_and_recovery()[:31])
+    row = {"future_change_percent": -1.0, "future_oi_change": 10, "call_oi_change": 9,
+           "put_oi_change": 1}
+    broker.get_build_up = lambda underlyings: {u: row for u in underlyings}
+    signals = NiftySignals(broker.call)
+
+    async def steps():
+        assert await signals.update_heavyweights() is None  # before the day has started
+        await signals.check()
+        await signals.update_heavyweights(with_news=True)
+        return await signals.check()
+
+    state = asyncio.run(steps())
+    assert (state["action"], state["open_signals"][0]["side"]) == ("ENTER", "CE")
+    found = state["agents"]["heavyweights"]
+    assert (found["group"], found["average"], found["agree"]) == ("PUT", -1.0, True)
+    assert found["news"] == {"problem": "down"}
+    assert json.loads((folder / "heavyweights.json").read_text())["group"] == "PUT"
+    assert len((folder / "2026-02-12-heavyweights.jsonl").read_text().splitlines()) == 1
+
+
 def test_every_agent_has_a_skill():
     for path in NIFTY_SKILLS:
         assert load_skill_from_dir(path).frontmatter.name == path.name

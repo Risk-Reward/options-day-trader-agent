@@ -33,6 +33,15 @@ def test_open_interest_with_premium(chain, oi_change, premium):
     assert (found["oi_change"], found["premium"]) == (oi_change, premium)
 
 
+def test_the_two_ratios_are_labelled_and_the_whole_expiry_has_no_vote():
+    whole = {"pcr": 0.5, "largest_put_strike": 23000, "largest_call_strike": 25500}
+    plain, found = (option_chain.view(chain_rows(), 23900, w) for w in (None, whole))
+    assert "Whole expiry: PCR 0.50, largest put OI 23,000, largest call OI 25,500." in found["summary"]
+    assert "Nearest 21 strikes: PCR 1.00" in found["summary"]
+    assert "Whole" not in plain["summary"]
+    assert (plain["CE"], plain["reading"]) == (found["CE"], found["reading"])
+
+
 def test_missing_data():
     rows = chain_rows(put_change=50, before=120.0)
     assert option_chain.read(rows[:10], 23500) is None  # too few contracts

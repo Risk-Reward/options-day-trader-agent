@@ -236,6 +236,18 @@ def test_a_missing_or_zero_price_is_an_error(ind):
             use_broker(lambda b: b.ltp("NSE", "RELIANCE", ""))
 
 
+def test_nifty_chain_has_the_ratio_of_the_whole_expiry(ind, monkeypatch):
+    chain = use_broker(lambda b: b.chain("NIFTY", "", 1))
+    assert len({c["strike"] for c in chain["contracts"]}) == 3
+    assert chain["all_strikes"]["pcr"] == 1.0
+    assert "all_strikes" not in use_broker(lambda b: b.chain("RELIANCE", "", 1))
+
+    async def refused(self, expiry):
+        raise IndmoneyError("rate limit")
+    monkeypatch.setattr(server.IndmoneyBroker, "_all_strikes", refused)
+    assert use_broker(lambda b: b.chain("NIFTY", "", 1))["contracts"]  # the chain still comes
+
+
 def test_search_for_nifty_includes_the_main_indices(ind):
     found = use_broker(lambda b: b.search("NSE", "NIFTY"))
     assert len(found) == 100
@@ -248,6 +260,35 @@ def test_option_chain(ind):
     call = next(c for c in chain["contracts"] if c["tradingsymbol"] == symbol())
     assert (call["bid"], call["ask"], call["oi"], call["change_oi"]) == (39.5, 40.5, 1000, 91)
     assert 0.4 < call["delta"] < 0.7
+
+
+def test_build_up_adds_all_expiries(ind):
+    ind.quotes["NFO_90001"] = {"live_price": 99, "prev_close": 100, "open_interest_change": -50}
+    ind.quotes["NFO_90002"] = {"open_interest": 3000, "open_interest_change": 200}
+    found = use_broker(lambda b: b.build_up(["RELIANCE", "NIFTY", "360ONE", "NOSUCH"]))
+    reliance = found["RELIANCE"]
+    assert (reliance["future_change_percent"], reliance["future_oi_change"]) == (-1.0, 1000)
+    assert reliance["future_oi_change_percent"] == 33.33
+    assert (reliance["pcr"], reliance["call_oi_change"]) == (1.0, 32 * 91)
+    assert found["NIFTY"]["future_oi"] == 2000  # not BANKNIFTY's
+    assert "futures" in found["360ONE"]["problem"] and "futures" in found["NOSUCH"]["problem"]
+
+
+def test_futures_cannot_be_ordered(ind):
+    async def steps(b):
+        await b.connect()
+        future = b._master.futures("RELIANCE")[0]
+        await b.simulate_order(order(future.symbol, symboltoken=future.token))
+
+    with pytest.raises(PaytmError, match="Unknown symbol"):
+        use_broker(steps)
+
+
+def test_an_unreadable_future_does_not_stop_the_options(ind):
+    lists = texts()
+    lists["fno"] = lists["fno"].replace("RELIANCE-", "RELIANCE?")
+    master = IndmoneyMaster(lists)
+    assert master.options("RELIANCE") and not master.futures("RELIANCE")
 
 
 def test_orders_are_simulated(ind):

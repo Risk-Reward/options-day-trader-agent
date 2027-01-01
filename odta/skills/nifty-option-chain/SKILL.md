@@ -19,6 +19,10 @@ Four readings of the nearest expiry, 10 strikes on each side, each vote up (1), 
 | walls: price between the largest put and call OI | Near the put strike | Near the call strike |
 | premium: OI added near the money, with the premium change | Calls bought, puts written | Puts bought, calls written |
 
+`reading` covers only the 21 strikes nearest the money, which the votes use. `all_strikes` has the put-call
+ratio and the largest strikes of the whole expiry, as other sites show them. The two ratios differ, so always
+say which one you give, and compare a ratio only with an earlier one of the same kind.
+
 Net 2 votes or more in the trade's direction is "for", 2 or more the other way is "against".
 
 `open_interest` explains today's change since yesterday, for the strikes within 2 of the money, and lists the

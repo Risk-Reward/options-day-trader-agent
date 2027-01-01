@@ -238,6 +238,9 @@ class PaytmBroker:
         return {"underlying": underlying.upper(), "spot": spot, "expiry": expiry,
                 "all_expiries": expiries, "contracts": rows}
 
+    async def build_up(self, underlyings: list[str]) -> dict:
+        raise PaytmError(f"{self.name} has no futures here, so no build-up can be read.")
+
     async def simulate_order(self, order: dict) -> dict:
         await self.connect()
         instrument = self._master.find(order["tradingsymbol"], order["symboltoken"])
@@ -362,6 +365,21 @@ async def get_option_chain(underlying: str, expiry: str = "", strikes: int = 5) 
     """
     try:
         return {"status": True, "data": await broker.chain(underlying, expiry, strikes)}
+    except PaytmError as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+async def get_build_up(underlyings: list[str]) -> dict:
+    """Get the change in futures price, futures open interest and option open interest since
+    yesterday's close, over all expiries. INDmoney only. Information, not an entry signal.
+
+    Args:
+        underlyings: Stock symbols or NIFTY (e.g., ["RELIANCE", "NIFTY"]), at most 10
+    """
+    try:
+        names = list(dict.fromkeys(u.strip().upper() for u in underlyings))[:10]
+        return {"status": True, "data": await broker.build_up(names)}
     except PaytmError as e:
         return {"error": str(e)}
 

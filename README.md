@@ -175,6 +175,13 @@ exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has mad
 after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which
 already writes the same files.
 
+**The 7 heaviest stocks.** In market hours, about every 5 minutes, it reads futures and option open interest
+of the 7 heaviest Nifty stocks, puts each in a CALL, PUT or neutral group, and weights them into one answer
+next to Nifty's own. The result is in `heavyweights.json`, and the day's readings in
+`YYYY-MM-DD-heavyweights.jsonl`. It is information only: in the test it did not show Nifty's next move
+(`docs/strategies/heavyweights.md`). `python -m odta.nifty_signals --top7` prints one reading at any time,
+also next to `main.py`.
+
 **Log of signals above 55% confidence.** Two tables in `~/.odta/signals` open in Excel:
 
 - `signal-log.csv`: one row per signal above 55%, by date, with entry, stop-loss, exit, result, and the

@@ -8,6 +8,8 @@ agent. It never places an order. Signals are for paper trading: no setup has pas
 Files, in ~/.odta/signals:
 - latest.json: the state at the last check
 - YYYY-MM-DD.jsonl: one line per entry or exit, only ever added to
+- YYYY-MM-DD-oi.jsonl: the option chain's reading every 5 minutes
+- YYYY-MM-DD-market.json, signal-log.csv and market-log.csv: see odta/signal_log.py
 """
 
 import asyncio
@@ -19,11 +21,15 @@ from datetime import datetime, timedelta
 import pandas as pd
 from dotenv import load_dotenv
 
+from odta import signal_log
 from odta.broker.paytm.session import PaytmError, home
 from odta.constants import DEFAULT_MAX_DAILY_LOSS, DEFAULT_MAX_OPEN_POSITIONS, IST, SATURDAY
+from odta.monitor import confidence
 from odta.risk.position_book import BrokerError
 from odta.strategy import nifty_setups as rules
 from odta.strategy import nifty_team as team
+from odta.strategy import option_chain
+from odta.tools.live_market import get_live_market
 
 logger = logging.getLogger("odta")
 
@@ -34,6 +40,8 @@ CANDLE_DAYS = 30  # the longest period to ask the broker for at once
 FRESH_MINUTES = 3  # an older trigger was missed, for example because the PC was off
 ENTRY_MINUTES = 5  # how long an entry stays valid
 LATE_MINUTES = 3
+OI_MINUTES = 5  # between two lines of the open interest file
+MARKET_SECONDS = 300  # between two readings of India VIX and the day's prices from NSE
 PREMIUM_SHARE = 0.01  # indicator_stack buys the option priced nearest to 1% of the index
 PREMIUM_TOLERANCE = 0.3
 EXIT_RULES = {
@@ -69,6 +77,8 @@ class NiftySignals:
         self._windows: dict = {}  # levels of the last 5 days and 1 to 3 months
         self._token = ""
         self._signals: list[dict] = []
+        self._oi_readings: list[dict] = []  # today's, every 5 minutes
+        self._live: dict = {}  # NSE's last values: India VIX, the day's prices, stocks up and down
         self.latest: dict = {}
 
     # --- what the agent and the risk checks use ---
@@ -110,6 +120,8 @@ class NiftySignals:
 
     def _start_day(self, now: datetime) -> None:
         self._day, self._history, self._signals, self._agents = now.date(), None, [], {}
+        self._live = {}
+        self._oi_readings = _json_lines(_folder() / f"{self._day}-oi.jsonl")
         path = _folder() / f"{now.date()}.jsonl"
         if not path.exists():
             return
@@ -184,6 +196,8 @@ class NiftySignals:
         usable = usable and now - today.index[-1] <= timedelta(minutes=LATE_MINUTES)
 
         await self._close_signals(now, minute, today if usable else None, levels)
+        if minute >= rules.EXIT or not usable:
+            await self._chain_alone(now, levels)
         if minute >= rules.EXIT:
             return self._publish(now, "NO_TRADE", "Past 15:00, no trades until tomorrow", levels)
         if not usable:
@@ -192,12 +206,11 @@ class NiftySignals:
             )
             return self._publish(now, "NO_TRADE", reason, levels)
 
-        chain = (await self._call("get_option_chain", underlying="NIFTY", expiry="", strikes=10))[
-            "data"
-        ]
+        chain = await self._chain()
         self._agents = {
             "levels": team.levels(self._windows, levels["spot"]),
             "market_state": team.market_state(self._history, today),
+            "option_chain": self._read_chain(now, chain, levels["spot"]),
         }
         triggers, setups = await self._evaluate(minute, today, levels, chain)
         for trigger in triggers:
@@ -213,6 +226,39 @@ class NiftySignals:
         else:
             action, reason = "NO_TRADE", "No setup gives a signal now"
         return self._publish(now, action, reason, levels, setups, chain["expiry"])
+
+    async def _chain(self) -> dict:
+        found = await self._call("get_option_chain", underlying="NIFTY", expiry="", strikes=10)
+        return found["data"]
+
+    async def _chain_alone(self, now: datetime, levels: dict) -> None:
+        """Keep the chain check live when no entry is possible: after 15:00, or with late candles."""
+        try:
+            chain = await self._chain()
+        except (BrokerError, PaytmError) as e:
+            logger.warning("No option chain: %s", e)
+            return
+        spot = chain.get("spot") or levels.get("spot")
+        if spot:
+            self._agents["option_chain"] = self._read_chain(now, chain, spot)
+
+    def _read_chain(self, now: datetime, chain: dict, spot: float) -> dict:
+        found = {"time": f"{now:%H:%M:%S}"} | option_chain.view(chain["contracts"], spot)
+        if found["reading"] is None:
+            return found
+        line = {"time": f"{now:%H:%M}", "expiry": chain["expiry"], "spot": spot, **found["reading"],
+                "open_interest": found["open_interest"]}
+        last = self._oi_readings[-1]["time"] if self._oi_readings else "00:00"
+        if f"{now - timedelta(minutes=OI_MINUTES):%H:%M}" >= last:
+            self._oi_readings.append(line)
+            try:
+                with open(_folder() / f"{self._day}-oi.jsonl", "a", encoding="utf-8") as f:
+                    f.write(json.dumps(line) + "\n")
+            except OSError as e:  # information only, so it must not stop the signals
+                logger.warning("Could not save the open interest: %s", e)
+            print(f"{line['time']}  OPTION CHAIN  {found['summary']}")
+        moved = option_chain.shift(self._oi_readings[0], line)
+        return found | {"shift": moved, "summary": f"{found['summary']}. {moved['summary']}"}
 
     async def _evaluate(self, minute, today, levels, chain) -> tuple[list, dict]:
         expiry_day = chain["expiry"] == self._day.isoformat()
@@ -317,6 +363,11 @@ class NiftySignals:
             "index_stop": trigger.index_stop,
             "index_target": trigger.index_target,
             "exit_rule": EXIT_RULES[trigger.setup],
+            # How the chain stood at the entry. Recorded to be measured, it blocks nothing.
+            "chain_check": self._agents["option_chain"][trigger.side],
+            "chain": self._agents["option_chain"]["reading"],
+            "confidence": confidence.of(trigger.setup).won,
+            "market": signal_log.snapshot(levels | {"agents": self._agents}, self._live),
             **levels,
             "paper_only": True,
             **details,
@@ -479,8 +530,11 @@ class NiftySignals:
     def _record(self, signal: dict) -> None:
         with open(_folder() / f"{self._day}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(signal) + "\n")
+        self._update_log()
         level = signal.get("exit_premium") if signal["event"] == "EXIT" else signal["entry_premium"]
         text = f"{signal['event']} {signal['option_symbol']} at {level}, {signal['setup']}"
+        if signal["event"] == "ENTER":
+            text += f", option chain: {signal['chain_check']}"
         if not signal.get("tradable", True):
             text += " (shown only: this rule lost money in tests)"
         logger.info("PAPER SIGNAL. %s", text)
@@ -512,19 +566,71 @@ class NiftySignals:
         partial.replace(path)
         return self.latest
 
+    def _update_log(self) -> None:
+        """The log is information only, so a failure must not stop the signals."""
+        try:
+            signal_log.write(_folder())
+        except Exception as e:  # noqa: BLE001  for example a table open in Excel. Tried again later
+            logger.warning("Could not update the signal log: %s", e)
+
+    async def update_market(self) -> None:
+        """Save the market of the day for the log."""
+        now = datetime.now(IST).replace(tzinfo=None)
+        minute = now.hour * 60 + now.minute
+        # A little past the close, to get the day's last prices
+        if now.weekday() >= SATURDAY or not rules.OPEN <= minute < rules.CLOSE + LATE_MINUTES:
+            return
+        live = await get_live_market()
+        if self._day != now.date():
+            return  # no check yet today
+        if live["status"] == "success":
+            self._live = live
+        latest = self.latest if self.latest.get("checked_at", "")[:10] == str(self._day) else {}
+        market = signal_log.snapshot(latest, self._live)
+        if market:
+            signal_log.save_day(_folder(), str(self._day), market)
+        self._update_log()
+
+    async def _watch_market(self) -> None:
+        """Beside the checks and not in them, because NSE can take 30 seconds to answer."""
+        while True:
+            try:
+                await self.update_market()
+            except Exception:
+                logger.exception("Could not save the market for the signal log, trying again")
+            # Until the first success, try again soon: a signal can come at 09:30
+            await asyncio.sleep(MARKET_SECONDS if self._live else CHECK_SECONDS)
+
     # --- running ---
 
     async def run(self, ready=lambda: True) -> None:
         """Check until cancelled. ready says whether the broker may be called yet."""
-        while True:
-            try:
-                if ready():
-                    await self.check()
-            except (BrokerError, PaytmError) as e:
-                logger.warning("NIFTY signals: %s", e)
-            except Exception:
-                logger.exception("NIFTY signal check failed, trying again")
-            await asyncio.sleep(CHECK_SECONDS)
+        market = asyncio.create_task(self._watch_market())
+        try:
+            while True:
+                try:
+                    if ready():
+                        await self.check()
+                except (BrokerError, PaytmError) as e:
+                    logger.warning("NIFTY signals: %s", e)
+                except Exception:
+                    logger.exception("NIFTY signal check failed, trying again")
+                await asyncio.sleep(CHECK_SECONDS)
+        finally:
+            market.cancel()
+
+
+def _json_lines(path) -> list[dict]:
+    """The readable lines of the day's open interest file."""
+    found = []
+    for text in path.read_text(encoding="utf-8").splitlines() if path.exists() else []:
+        try:
+            line = json.loads(text)
+            if {"time", "put_wall", "call_wall"} <= line.keys():
+                found.append(line)
+        except (ValueError, AttributeError):
+            logger.warning("Skipped an unreadable line in %s", path)
+    return found
 
 
 def _folder():

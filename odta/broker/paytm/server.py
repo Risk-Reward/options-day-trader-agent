@@ -232,6 +232,7 @@ class PaytmBroker:
                 "volume": row.get("volume_traded"),
                 "oi": row.get("oi"),
                 "change_oi": row.get("change_oi"),
+                "previous_close": (row.get("ohlc") or {}).get("close"),
             }
             rows.append(entry | _greeks(spot, contract, entry))
         return {"underlying": underlying.upper(), "spot": spot, "expiry": expiry,

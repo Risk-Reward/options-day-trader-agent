@@ -121,8 +121,9 @@ daily_session (SequentialAgent)
 - `nifty`: NIFTY index options only. Paper mode and INDmoney only, which `AppConfig` enforces. There is no pre-market research, and the trader's model is called only while there is a new entry signal
 - `odta/nifty_signals.py` calculates the signals with fixed rules and no model, and writes `latest.json` and `YYYY-MM-DD.jsonl` in `~/.odta/signals`. It also runs alone: `python -m odta.nifty_signals`. The chart and the chat alerts read these files, so keep the field names
 - `odta/strategy/nifty_setups.py` holds the rules. They match the backtests in the playbook skill, so change one only with a new backtest
-- `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
+- `odta/strategy/nifty_team.py` holds five specialist agents: levels, market_state, fake_move, pair and risk. `nifty_signals.py` coordinates them. `odta/strategy/option_chain.py` is a sixth: it says whether the option chain is for, against or mixed, is recorded with each signal, and blocks nothing because it failed its test. Each has a skill in `odta/skills/nifty-*`. They are plain code on purpose, so that signals do not depend on Gemini
 - `entry_exit_pair` lost money in its test. It is shown with `tradable: false` and must not be bought
+- `odta/signal_log.py` keeps `signal-log.csv` (signals above 55% confidence) and `market-log.csv` (one row per day). Both are rebuilt from the day files in `~/.odta/signals`. Never raise a confidence to fill the log: the numbers in `odta/monitor/confidence.py` change only with a new backtest
 - `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
 
 **NIFTY 50 shares** (`stock_signals` in config.yaml):
@@ -172,6 +173,9 @@ daily_session (SequentialAgent)
 
 **odta/monitor/**: Live chart of the paper trades (started by `main.py`, paper mode only)
 - `trade_chart.py` - Reads trades and candles, serves `page.html`, saves one page per day in `~/.odta/charts`. It runs in the agent's process because DuckDB allows one, only reads, and must never stop trading
+- `indmoney_chart.py` - `chart.bat`: opens INDmoney's own public Nifty chart in Edge (separate profile, not signed in) and draws levels and signals from `~/.odta/signals`. Never make it sign in or click anything
+- `pair_plan.py` - Today's paper entries and exits for that chart, by the rules of `pair_all` in `docs/strategies/entry_exit_pair.md`. That test lost money, so nothing may buy from it
+- `possible_entries.py`, `confidence.py` - Entries that could still come, each with the win rate of its rule's backtest. Only above 75% and with a profit on average is one marked TAKEABLE (the owner's rule). Change a number only with a new backtest
 - `fake_moves.py` - Marks likely fake breaks of support or resistance (inducement). Information only: tested, no edge. Do not use it for entries
 
 **odta/prompts/**: System prompts (dynamic instruction functions)

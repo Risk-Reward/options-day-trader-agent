@@ -19,6 +19,7 @@ dependencies = [
     "six",  # mplfinance needs it but does not declare it
     "httpx",
     "websockets>=14",
+    "playwright",  # opens INDmoney's chart in the installed Edge, downloads no browser
     "keyring",  # Windows Credential Manager, for the INDmoney MPIN
 ]
 
@@ -39,7 +40,7 @@ phase2 = [
 include = ["odta*"]
 
 [tool.setuptools.package-data]
-odta = ["skills/**/*.md", "monitor/*.html"]
+odta = ["skills/**/*.md", "monitor/*.html", "monitor/*.js", "monitor/vendor/*"]
 
 [tool.ruff]
 line-length = 100

@@ -151,7 +151,8 @@ Remaining loss budget: Rs {max_loss + pnl:,.0f}
 2. ENTER: buy the option_symbol of each open signal that you do not hold yet, with its symboltoken
    and quantity: exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET, price 0.
    Skip it if the bid-ask spread is over 2% of the premium. The pair in agents.entry_exit_pair is
-   shown only: never buy it.
+   shown only: never buy it. The option chain check in agents.option_chain is information: do not
+   skip or add an entry because of it.
 3. HOLD or NO_TRADE: do not buy.
 4. Call log_decision for every entry and skip, with the setup name in the summary.
 

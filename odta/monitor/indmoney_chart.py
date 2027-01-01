@@ -28,6 +28,7 @@ TAGS = {
     rule: {"tag": c.tag, "percent": c.percent, "takeable": c.takeable} for rule, c in TESTED.items()
 }
 PLAN_KEPT = timedelta(minutes=6)
+SOURCE_KEPT = timedelta(seconds=90)
 NO_PLAN = {
     "pairs": [], "lines": [],
     "note": "Possible entries need a chart on 5 minutes with all candles of today",
@@ -66,13 +67,30 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
     return status, agent, events
 
 
-def todays_plan(candles: dict | None, events: list = ()) -> dict | None:
-    """The paper trades and possible entries, from the candles of a chart. None if its candles don't fit
-    or are still loading: then the last plan stays for some minutes."""
-    if not candles:
-        return None
-    days = five_minute_candles(candles["rows"], candles["size"], candles["as_of"])
-    return overview(days, candles["today"], candles["windows"], list(events))
+class Overview:
+    """One set of trades and possible entries for all tabs, from the tab with the most candles.
+
+    A chart on 1 minute goes back too little for STACK, so its lines would come and go.
+    """
+
+    def __init__(self):
+        self.now, self._size, self._at = None, 0, None
+
+    def update(self, found: list[dict | None], events: list, now: datetime) -> bool:
+        """found holds the candles of each tab, or None. Returns whether anything changed."""
+        before, age = self.now, now - self._at if self._at else PLAN_KEPT
+        sets = [(five_minute_candles(c["rows"], c["size"], c["as_of"]), c) for c in found if c]
+        for days, c in sorted(sets, key=lambda s: -sum(map(len, s[0].values()))):
+            size = sum(map(len, days.values()))
+            if size < 0.9 * self._size and age < SOURCE_KEPT:
+                break  # the better chart is only loading
+            new = overview(days, c["today"], c["windows"], events)
+            if new:
+                self.now, self._size, self._at = new, size, now
+                return new != before
+        if age >= PLAN_KEPT:
+            self.now = None
+        return self.now != before
 
 
 def mark(
@@ -110,27 +128,31 @@ def main() -> None:
         for page in pages:
             page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
         pages[0].bring_to_front()
-        shown, planned, planned_at = {}, None, datetime.now(IST)
-        while any(not page.is_closed() for page in pages):
-            for page, view in zip(pages, VIEWS):
+        shown, plan = {}, Overview()
+
+        def draw() -> list[dict | None]:
+            found = []
+            for number, (page, view) in enumerate(zip(pages, VIEWS), 1):
                 if page.is_closed():
                     continue
                 try:
-                    _, _, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
-                    if datetime.now(IST) - planned_at > PLAN_KEPT:
-                        planned = None
-                    result = mark(page, view, folder, planned)
-                    if new := todays_plan(result.get("candles"), events):
-                        if new != planned:  # print it, so that it can be read back later
-                            print(f"{datetime.now(IST):%H:%M:%S} {json.dumps(new)}", flush=True)
-                            result = mark(page, view, folder, new)
-                        planned, planned_at = new, datetime.now(IST)
+                    result = mark(page, view, folder, plan.now)
                 except Error as e:  # the page was reloaded or closed meanwhile
                     result = {"waiting": str(e).splitlines()[0]}
-                line = result.get("waiting") or f"last candle {result['last']}, {result['price']}"
-                if shown.get(view) != line:
-                    print(f"{datetime.now(IST):%H:%M:%S} {view[0]}-minute chart: {line}", flush=True)
-                    shown[view] = line
+                found.append(result.get("candles"))
+                line = result.get("waiting") or (
+                    f"{result['resolution']} minutes, last candle {result['last']}, {result['price']}"
+                )
+                if shown.get(number) != line:
+                    print(f"{datetime.now(IST):%H:%M:%S} Tab {number}: {line}", flush=True)
+                    shown[number] = line
+            return found
+
+        while any(not page.is_closed() for page in pages):
+            found, now = draw(), datetime.now(IST).replace(tzinfo=None)
+            if plan.update(found, read_signals(folder, now)[2], now):
+                print(f"{now:%H:%M:%S} {json.dumps(plan.now)}", flush=True)  # to read it back later
+                draw()
             time.sleep(CHECK_SECONDS)
     print("The chart window was closed.")
 

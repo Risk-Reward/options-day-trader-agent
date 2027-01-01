@@ -47,7 +47,7 @@ def test_unknown_rule_is_not_tested():
 def test_stack_level_is_where_the_agents_rule_starts_to_agree(market):
     five, yesterday = pd.concat(market), market[2]
     lines = possible_entries.stack(five, yesterday, set())
-    entries = {x["side"]: x["price"] for x in lines if " entry: " in x["text"]}
+    entries = {x["side"]: x["price"] for x in lines if x["role"] == "entry"}
     assert entries
     high, low = yesterday["high"].max(), yesterday["low"].min()
     pivot = (high + low + yesterday["close"].iloc[-1]) / 3
@@ -57,7 +57,7 @@ def test_stack_level_is_where_the_agents_rule_starts_to_agree(market):
         agrees = [possible_entries._stack_agrees(possible_entries._with(five, price + sign * d), side, pivots)
                   for d in (-1, 1)]
         assert agrees == [False, True]
-    assert all(x["text"].startswith("SKIP 45%") for x in lines)
+    assert all(x["text"].startswith("SKIP 45%") for x in possible_entries._labels(lines))
     assert possible_entries.stack(five, yesterday, {"CE", "PE"}) == []
     assert possible_entries.stack(five.tail(100), yesterday, set()) == []
 
@@ -85,3 +85,12 @@ def test_overview_counts_entries_above_the_limit(market, monkeypatch):
     assert "possible entry above 75%" in result["note"]
     assert any(x["takeable"] and x["text"].startswith("TAKEABLE 80%") for x in result["lines"])
     assert possible_entries.overview({DAYS[3]: days[DAYS[3]]}, DAYS[3], windows, []) is None
+
+
+def test_labels_are_short_and_join_both_directions():
+    lines = [possible_entries._line(confidence.PLAN, "CE", 25000, "entry", "dip to 1-2"),
+             possible_entries._line(confidence.PLAN, "PE", 25000, "target")]
+    (label,) = possible_entries._labels(lines)
+    assert label["text"] == "SKIP 29%, avg Rs -174 | PLAN CE entry + PE target"
+    assert label["side"] == "both"
+    assert possible_entries._conditions(lines) == "PLAN CE: dip to 1-2"

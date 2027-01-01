@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from odta.monitor.indmoney_chart import mark, read_signals, todays_plan
+from odta.monitor.indmoney_chart import Overview, mark, read_signals
 
 NOW = datetime(2027, 1, 1, 10, 30)
 
@@ -160,7 +160,7 @@ def test_levels_of_the_agent_are_labelled_apart_from_the_official_ones(run, page
     drawn = texts(page)
     assert any("previous day high (official)" in t for t in drawn)
     assert any("previous day high before 15:30" in t for t in drawn)
-    assert "Support: nearest for the agent" in drawn
+    assert "Support: swing low (agent)" in drawn
 
 
 def test_candle_size_picked_by_the_person_is_kept(run, page):
@@ -234,18 +234,42 @@ def test_open_and_closed_plan_pairs(run, page):
     assert "SKIP 29% | PLAN PE stop-loss" in drawn
     closed = pair | {"exit_minute": 615, "exit": 24980, "reason": "target"}
     run(planned={"note": "", "lines": [], "pairs": [closed]})
-    assert "SKIP 29% | PLAN PE exit: target" in texts(page)
+    assert {"PE in", "PE out: target"} <= set(texts(page))
     assert "SKIP 29% | PLAN PE stop-loss" not in texts(page)
 
 
 def test_plan_comes_from_the_candles_of_the_chart(run):
-    planned = todays_plan(run()["candles"])
-    assert planned["pairs"] or planned["lines"]
-    assert all(line["text"].startswith("SKIP ") for line in planned["lines"])
+    plan = Overview()
+    assert plan.update([run()["candles"]], [], NOW)
+    assert plan.now["pairs"] or plan.now["lines"]
+    assert all(line["text"].startswith("SKIP ") for line in plan.now["lines"])
+    assert not plan.update([run()["candles"]], [], NOW)
 
 
 def test_sizes_without_five_minutes_give_no_plan(run):
-    assert todays_plan(run(view=("15", 5))["candles"]) is None
+    assert run(view=("15", 5))["candles"] is None
+
+
+def test_plan_stays_with_the_chart_that_has_most_candles(run):
+    full = run()["candles"]
+    cut = next(i for i, r in enumerate(full["rows"]) if r[0] >= full["rows"][-1][0] - 86400)
+    short = full | {"rows": full["rows"][cut:]}
+    plan = Overview()
+    plan.update([short, full], [], NOW)
+    best = plan.now
+    assert not plan.update([None, short], [], NOW + timedelta(seconds=30))  # the better one is loading
+    assert plan.now is best
+    plan.update([None, short], [], NOW + timedelta(seconds=120))  # the better one is gone
+    assert plan.now is not best
+    assert plan.update([None, None], [], NOW + timedelta(seconds=600)) and plan.now is None
+
+
+def test_line_of_both_directions_has_its_own_color(run, page):
+    put = LINE | {"side": "PE", "text": "SKIP 45% | STACK PE exit"}
+    run(planned={"note": "", "pairs": [], "lines": [LINE, put]})
+    both = lines_of(page)[f"{LINE['text']} + {put['text']}"]["linecolor"]
+    run(planned={"note": "", "pairs": [], "lines": [LINE]})
+    assert lines_of(page)[LINE["text"]]["linecolor"] != both
 
 
 def test_status_box_follows_the_chart_when_the_page_scrolls(run, page):
@@ -255,7 +279,7 @@ def test_status_box_follows_the_chart_when_the_page_scrolls(run, page):
     page.wait_for_timeout(700)
     gap = page.evaluate("document.querySelector('iframe').getBoundingClientRect().bottom"
                         " - document.getElementById('odta-status').getBoundingClientRect().top")
-    assert abs(gap - 36) < 1
+    assert abs(gap - 40) < 1
 
 
 def test_marks_stay_while_the_chart_has_only_some_candles(run, page):

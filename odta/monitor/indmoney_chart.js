@@ -95,8 +95,8 @@ async (input) => {
   };
   add(agent.previous_high, "previous day high before 15:30 (agent's entry rules)", true);
   add(agent.previous_low, "previous day low before 15:30 (agent's entry rules)");
-  add(agent.resistance, 'nearest for the agent', true);
-  add(agent.support, 'nearest for the agent');
+  add(agent.resistance, 'swing high (agent)', true);
+  add(agent.support, 'swing low (agent)');
   if (agent.support == null && agent.resistance == null && chart.resolution() === '5') {
     const done = mine.filter(r => r.t + 300 <= now), lows = [], highs = [];
     for (let i = 2; i < done.length - 2; i++) {
@@ -122,12 +122,13 @@ async (input) => {
   }
   // Possible entries (possible_entries.py) are dotted, and triggered ones solid. Each has its confidence.
   // A thick line marks one that may be taken.
-  const plan = input.plan, tags = input.tags, planColor = {CE: '#00796b', PE: '#c2410c'};
+  const plan = input.plan, tags = input.tags, planColor = {CE: '#00796b', PE: '#c2410c', both: '#37474f'};
   const put = (price, side, text, style, takeable) => {
     const key = 'level ' + price.toFixed(2), old = wanted[key], width = takeable ? 4 : style ? 1 : 2;
-    if (old?.plan) Object.assign(old, {text: old.text + ' + ' + text, width: Math.max(width, old.width), style: Math.min(style, old.style)});
-    else wanted[key] = {kind: 'line', plan: true, price, color: planColor[side], style, width, align: 'right',
-                        text: text + (old ? ' (' + old.names.join(', ') + ')' : '')};
+    if (old?.plan) Object.assign(old, {text: old.text + ' + ' + text, width: Math.max(width, old.width), style: Math.min(style, old.style),
+                                            side: old.side === side ? side : 'both', color: planColor[old.side === side ? side : 'both']});
+    else wanted[key] = {kind: 'line', plan: true, side, price, color: planColor[side], style, width, align: 'right',
+                        text: text + (old?.names.find(n => !n.includes('agent')) ? ` (${old.names.find(n => !n.includes('agent'))})` : '')};
   };
   for (const line of plan.lines) put(line.price, line.side, line.text, 1, line.takeable);
 
@@ -159,11 +160,11 @@ async (input) => {
       return Math.floor((end - 1) / size) * size;
     };
     wanted[key + ' in'] = {kind: call ? 'arrow_up' : 'arrow_down', price: p.entry, time: at(p.minute), color: planColor[p.side],
-                          text: p.reason ? name + ' entry' : ''}  // the line of an open pair has the text;
+                          text: p.reason ? `${p.side} in` : ''}  // the line of an open pair has the text;
     if (p.reason) {
-      wanted[key + ' out'] = {kind: call ? 'arrow_down' : 'arrow_up', price: p.exit, time: at(p.exit_minute), color: '#6b7280', text: `${name} exit: ${p.reason}`};
+      wanted[key + ' out'] = {kind: call ? 'arrow_down' : 'arrow_up', price: p.exit, time: at(p.exit_minute), color: '#6b7280', text: `${p.side} out: ${p.reason}`};
     } else {
-      put(p.target, p.side, name + ' target, or exit at 15:00', 0, takeable);
+      put(p.target, p.side, name + ' target', 0, takeable);
       put(p.entry, p.side, `${tag} | PLAN ${p.side} entered here on paper, ${clock(at(p.minute) + size)}`, 0, takeable);
       put(p.stop, p.side, name + ' stop-loss', 0, takeable);
     }
@@ -213,8 +214,8 @@ async (input) => {
   if (!box) {
     box = document.createElement('div');
     box.id = 'odta-status';
-    box.style.cssText = 'position:fixed;z-index:99999;padding:2px 8px;border-radius:4px;max-height:30px;overflow:hidden;' +
-      'background:#131722;color:#fff;font:11px/15px sans-serif;pointer-events:none';
+    box.style.cssText = 'position:fixed;z-index:99999;padding:2px 8px;border-radius:4px;max-height:36px;overflow:hidden;' +
+      'background:#131722;color:#fff;font:10.5px/12px sans-serif;pointer-events:none';
     document.body.appendChild(box);
     // Between the range buttons and the clock in the chart's bottom bar, where it covers nothing.
     // Often, because the chart moves when the page is scrolled or the window changes size.
@@ -223,14 +224,14 @@ async (input) => {
       if (!place) return;
       box.style.left = place.left + 325 + 'px';
       box.style.right = innerWidth - place.right + 265 + 'px';
-      box.style.top = place.bottom - 36 + 'px';
+      box.style.top = place.bottom - 40 + 'px';
     };
     follow();
     setInterval(follow, 300);
   }
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
-  box.textContent = `PAPER ONLY. ${plan.note} | % = how often the rule won in tests. A rule can win often and still lose money. | Candle ${candle} | ${input.status}`;
+  box.textContent = `PAPER ONLY. ${plan.note}. | % = trades won in tests, not a promise. | Candle ${candle} | ${input.status}`;
   const source = {1: 60, 5: 300}[chart.resolution()];
-  return {last: candle, price, candles: source && {size: source, as_of: s.refreshed, today, windows: s.windows,
+  return {last: candle, price, resolution: chart.resolution(), candles: source && {size: source, as_of: s.refreshed, today, windows: s.windows,
           rows: rows.slice(-1500).map(r => [r.t, r.o, r.h, r.l, r.c])}, drawn: Object.values(s.drawn).map(d => d.text)};
 }

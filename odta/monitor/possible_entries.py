@@ -16,11 +16,38 @@ MIN_CANDLES = 150  # supertrend depends on its start. After two days that no lon
 SEARCH = 0.01  # a level further away than 1% will not be reached by one candle
 
 
-def _line(rule: str, side: str, price: float, text: str, entry: bool = False) -> dict:
-    found = confidence.of(rule)
-    tag = found.tag if entry else found.percent
-    return {"price": round(float(price), 2), "side": side, "takeable": found.takeable,
-            "text": f"{tag} | {found.name} {side} {text}"}
+def _line(rule: str, side: str, price: float, role: str, detail: str = "") -> dict:
+    """role is entry, stop-loss, target or exit. detail is the condition of an entry."""
+    return {"rule": rule, "side": side, "price": round(float(price), 2), "role": role,
+            "detail": detail}
+
+
+def _labels(lines: list[dict]) -> list[dict]:
+    """One short label per price and rule. The chart has no room for the conditions."""
+    groups: dict[tuple[str, float], list[dict]] = {}
+    for line in lines:
+        groups.setdefault((line["rule"], line["price"]), []).append(line)
+    result = []
+    for (rule, price), group in groups.items():
+        found = confidence.of(rule)
+        entry = any(line["role"] == "entry" for line in group)
+        what = " + ".join(f"{line['side']} {line['role']}" for line in group)
+        sides = {line["side"] for line in group}
+        result.append({
+            "price": price, "side": sides.pop() if len(sides) == 1 else "both",
+            "takeable": found.takeable,
+            "text": f"{found.tag if entry else found.percent} | {found.name} {what}",
+        })
+    return result
+
+
+def _conditions(lines: list[dict]) -> str:
+    found: dict[str, None] = {}
+    for line in lines:
+        if line["role"] == "entry":
+            name = confidence.of(line["rule"]).name
+            found[f"{name} {line['side']}: {line['detail']}"] = None
+    return ". ".join(found)
 
 
 def _edge(holds, near: float, far: float) -> float | None:
@@ -71,22 +98,20 @@ def stack(five: pd.DataFrame, yesterday: pd.DataFrame, done: set[str]) -> list[d
             continue
         if _stack_agrees(five, side, pivots):
             price = float(five["high" if side == "CE" else "low"].iloc[-1])
-            text, after = "entry: a 1-min close beyond this line in the next 5 minutes", five
+            text, after = f"1-min close beyond {price:,.2f} within 5 minutes", five
         else:
             price = _edge(lambda p, side=side: _stack_agrees(_with(five, p), side, pivots),
                           last, last * (1 + sign * SEARCH))
             if price is None:
                 continue
             word = "above" if side == "CE" else "below"
-            text = f"entry: 5-min close {word} here, then a break of that candle"
+            text = f"5-min close {word} {price:,.2f}, then a break of that candle"
             after = _with(five, price)
-        lines.append(_line(rules.STACK, side, price, text, entry=True))
+        lines.append(_line(rules.STACK, side, price, "entry", text))
         turned = _edge(lambda p, after=after, sign=sign: rules.supertrend(_with(after, p))[-1] == -sign,
                        price, price * (1 - sign * 2 * SEARCH))
         if turned is not None:
-            word = "below" if side == "CE" else "above"
-            lines.append(_line(rules.STACK, side, turned,
-                               f"exit: 5-min close {word} about here, or 15:00"))
+            lines.append(_line(rules.STACK, side, turned, "exit"))
     return lines
 
 
@@ -114,9 +139,9 @@ def pivot(today: pd.DataFrame, yesterday: pd.DataFrame, done: set[str]) -> list[
         return []
     word = "above" if side == "CE" else "below"
     return [
-        _line(rules.PIVOT, side, level, f"entry: trades {word} here before 10:00", entry=True),
+        _line(rules.PIVOT, side, level, "entry", f"trades {word} {level:,.2f} before 10:00"),
         _line(rules.PIVOT, side, stop, "stop-loss"),
-        _line(rules.PIVOT, side, target, "target, or exit at 15:00"),
+        _line(rules.PIVOT, side, target, "target"),
     ]
 
 
@@ -126,11 +151,10 @@ def _plan_lines(planned: dict) -> list[dict]:
         side, (a, b) = w["side"], sorted((w["near"], w["far"]))
         move, word = ("dip", "above") if side == "CE" else ("rise", "below")
         lines += [
-            _line(confidence.PLAN, side, w["level"],
-                  f"entry: {move} to {a:,.2f}-{b:,.2f}, then 5-min close back {word} this line",
-                  entry=True),
-            _line(confidence.PLAN, side, w["stop"], "stop-loss at worst"),
-            _line(confidence.PLAN, side, w["target"], "target, or exit at 15:00"),
+            _line(confidence.PLAN, side, w["level"], "entry",
+                  f"{move} to {a:,.2f}-{b:,.2f}, then 5-min close back {word} {w['level']:,.2f}"),
+            _line(confidence.PLAN, side, w["stop"], "stop-loss"),
+            _line(confidence.PLAN, side, w["target"], "target"),
         ]
     return lines
 
@@ -153,10 +177,12 @@ def overview(days: dict[str, np.ndarray], today: str, windows: list, events: lis
         + stack(pd.concat(frames.values()), yesterday, done[rules.STACK])
         + pivot(frames[today], yesterday, done[rules.PIVOT])
     )
-    entries = [line for line in lines if " entry: " in line["text"]]
-    good = sum(line["takeable"] for line in entries)
+    good = sum(line["role"] == "entry" and confidence.of(line["rule"]).takeable for line in lines)
     what = (
         f"{good} possible entry above {confidence.LIMIT}%" if good
         else f"No possible entry is above {confidence.LIMIT}%, so no trade"
     )
-    return {"pairs": planned["pairs"], "lines": lines, "note": f"{what}. {planned['note']}"}
+    return {
+        "pairs": planned["pairs"], "lines": _labels(lines),
+        "note": f"{what}. All exits at 15:00 at the latest. {_conditions(lines) or planned['note']}",
+    }

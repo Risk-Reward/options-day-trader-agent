@@ -50,7 +50,10 @@ def day(folder, set_clock, monkeypatch):  # noqa: F811
         prices = dip_and_recovery()[:31]
         broker, clock = Broker(prices), set_clock(9, 46)
         plain = broker.get_option_chain
-        broker.get_option_chain = lambda **a: plain(**a) | {"contracts": chain_rows(1500, 500)}
+        broker.get_option_chain = lambda **a: plain(**a) | {
+            "contracts": chain_rows(1500, 500),
+            "all_strikes": {"pcr": 0.83, "largest_put_strike": 23000, "largest_call_strike": 25200},
+        }
         signals = NiftySignals(broker.call)
         signals._start_day(TODAY)
 
@@ -77,7 +80,10 @@ def test_a_signal_above_55_has_its_market_and_exit(day, folder):  # noqa: F811
     assert float(row["Nifty"]) < 23970  # at the entry, not the 24,200 of the exit
     assert float(row["Support"]) < float(row["Nifty"]) < float(row["Resistance"])
     assert (row["India VIX"], row["Nifty change %"], row["Stocks down"]) == ("13.4", "-0.2", "1500")
-    assert row["Option chain check"] == "mixed" and float(row["Put-call ratio"]) > 2
+    assert row["Option chain check"] == "mixed" and float(row["Put-call ratio, nearest 21 strikes"]) > 2
+    assert row["Put-call ratio, whole expiry"] == "0.83"
+    assert row["Largest call OI strike, whole expiry"] == "25200"
+    assert row["Largest call OI strike, nearest 21 strikes"] == "24000"
     assert (row["Exit time"], row["Exit reason"]) == ("10:17:00", "target")
     assert row["Result for 1 lot before costs (Rs)"] == str(80 * 65)
 

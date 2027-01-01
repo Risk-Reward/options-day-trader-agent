@@ -5,6 +5,7 @@ the data comes from somewhere else, and candles are read from INDmoney, not reco
 """
 
 import asyncio
+import logging
 from datetime import datetime, timedelta
 
 from odta.broker.indmoney import session as ind_session
@@ -13,6 +14,8 @@ from odta.broker.indmoney.instruments import load_master
 from odta.broker.indmoney.session import IndmoneyError
 from odta.broker.paytm import server as shared
 from odta.constants import IST, MARKET_CLOSE, MARKET_OPEN, SATURDAY
+
+logger = logging.getLogger("odta.indmoney")
 
 MAX_CANDLE_DAYS = 31
 LATE_AFTER = timedelta(minutes=3)
@@ -30,6 +33,32 @@ class IndmoneyBroker(shared.PaytmBroker):
 
     async def _watch(self, instrument) -> None:
         """Nothing to record: INDmoney has candle history."""
+
+    async def chain(self, underlying: str, expiry: str, strikes: int) -> dict:
+        """The shared chain. For NIFTY also the totals over every strike of that expiry."""
+        found = await super().chain(underlying, expiry, strikes)
+        if found["underlying"] == "NIFTY":
+            try:
+                found["all_strikes"] = await self._all_strikes(found["expiry"])
+            except IndmoneyError as e:  # information only
+                logger.warning("No totals for the whole NIFTY chain: %s", e)
+        return found
+
+    async def _all_strikes(self, expiry: str) -> dict | None:
+        options = [o for o in self._master.options("NIFTY") if o.expiry.isoformat() == expiry]
+        quotes = await self._quotes.quotes(options)
+        oi = {"CE": {}, "PE": {}}
+        for o in options:
+            if quotes.get(o.token) and quotes[o.token]["oi"]:
+                oi[o.option_type][o.strike] = quotes[o.token]["oi"]
+        calls, puts = oi["CE"], oi["PE"]
+        if not calls or not puts:
+            return None
+        return {
+            "pcr": round(sum(puts.values()) / sum(calls.values()), 2),
+            "largest_call_strike": max(calls, key=calls.get),
+            "largest_put_strike": max(puts, key=puts.get),
+        }
 
     async def candles(self, token: str, interval: str, start: str, end: str) -> dict:
         minutes, first, last = self._candle_request(interval, start, end)

@@ -1,5 +1,5 @@
 // Runs inside INDmoney's public Nifty chart page. Draws only: it never clicks and never touches orders.
-// Called again and again with {resolution, view, status, agent, events, settle}. Returns a status, or {waiting: reason}.
+// Called again and again with {resolution, view, status, agent, events, plan, settle}. Returns a status, or {waiting: reason}.
 async (input) => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const frame = document.querySelector('iframe[id^=tradingview]');
@@ -12,7 +12,7 @@ async (input) => {
   const now = Date.now() / 1000, today = day(now);
   const candles = async () => {
     const data = await chart.exportData({includeTime: true, includeSeries: true, includedStudies: []});
-    return data.data.map(r => Array.from(r)).map(r => ({t: r[0], h: r[2], l: r[3], c: r[4]}));
+    return data.data.map(r => Array.from(r)).map(r => ({t: r[0], o: r[1], h: r[2], l: r[3], c: r[4]}));
   };
   const show = async resolution => {
     if (chart.resolution() !== resolution) {
@@ -21,10 +21,11 @@ async (input) => {
     }
   };
 
-  const saved = value => {  // the candle size the person picked in this tab, kept over a reload
+  const saved = value => {  // the candle size the person picked for this view, kept for the next start
+    const key = 'odta-resolution-' + input.view;
     try {
-      if (value) sessionStorage.setItem('odta-resolution', value);
-      return sessionStorage.getItem('odta-resolution');
+      if (value) localStorage.setItem(key, value);
+      return localStorage.getItem(key);
     } catch (e) { return null; }
   };
   let s = window.__odta;
@@ -44,7 +45,9 @@ async (input) => {
       {price: Math.max(...rows.map(r => r.h)), name: name + ' high', high: true},
       {price: Math.min(...rows.map(r => r.l)), name: name + ' low'}];
     const month = n => closed.filter(c => day(c.t) > since(n));
-    s = {day: today, drawn: {}, refreshed: now, levels: [
+    const windows = [closed.slice(-5), month(1), month(2), month(3)]
+      .map(part => [Math.min(...part.map(r => r.l)), Math.max(...part.map(r => r.h))]);
+    s = {day: today, drawn: {}, refreshed: now, windows, levels: [
       ...span('previous day', closed.slice(-1)).map(l => ({...l, name: l.name + ' (official)'})), ...span('5-day', closed.slice(-5)),
       ...span('1-month', month(1)), ...span('2-month', month(2)), ...span('3-month', month(3))]};
     s.resolution = saved() || input.resolution;
@@ -53,8 +56,11 @@ async (input) => {
     try { api.applyOverrides({'paneProperties.topMargin': 15, 'paneProperties.bottomMargin': 10}); } catch (e) {}
     const rows = await candles(), days = [...new Set(rows.map(r => day(r.t)))];
     const shown = rows.filter(r => r.t >= rows[0].t && day(r.t) >= days[Math.max(0, days.length - input.view)]);
-    const from = shown.length < 12 ? rows[Math.max(0, rows.length - 75)].t : shown[0].t;
+    const from = shown.length < 75 ? rows[Math.max(0, rows.length - 75)].t : shown[0].t;
     try { await chart.setVisibleRange({from, to: rows[rows.length - 1].t}, {percentRightMargin: 15}); } catch (e) {}
+    try {  // INDmoney sometimes adds its volume bars twice
+      chart.getAllStudies().filter(study => study.name === 'Volume').slice(1).forEach(study => chart.removeEntity(study.id));
+    } catch (e) {}
     window.__odta = s;
   } else if (now - s.refreshed >= 55) {  // the page does not always update by itself
     try { api.resetCache(); chart.resetData(); await wait(input.settle); } catch (e) {}
@@ -102,6 +108,22 @@ async (input) => {
     Object.assign(line, {kind: 'line', color: above ? '#9c27b0' : '#2962ff', dashed: true,
                          align: 'right', text: (above ? 'Resistance: ' : 'Support: ') + line.names.join(', ')});
   }
+  // The paper plan of odta/monitor/pair_plan.py: dotted lines in its own colors, apart from live signals.
+  const plan = input.plan, money = value => value.toLocaleString('en-IN', {minimumFractionDigits: 2});
+  const planColor = {CE: '#00796b', PE: '#c2410c'};
+  const put = (price, side, text) => {
+    const key = 'level ' + price.toFixed(2), old = wanted[key];
+    if (old?.plan) old.text = text + ' | ' + old.text;
+    else wanted[key] = {kind: 'line', plan: true, price, color: planColor[side], style: 1, align: 'right',
+                        text: text + (old ? ' (' + old.names.join(', ') + ')' : '')};
+  };
+  for (const w of plan.waiting) {
+    const call = w.side === 'CE', [a, b] = [w.near, w.far].sort((x, y) => x - y);
+    put(w.target, w.side, `PLAN ${w.side} target`);
+    put(w.level, w.side, `PLAN ${w.side} entry: ${call ? 'dip' : 'rise'} to ${money(a)}-${money(b)}, then 5-min close ${call ? 'above' : 'below'} ${money(w.level)}`);
+    put(w.stop, w.side, `PLAN ${w.side} worst-case stop-loss`);
+  }
+
   const size = ({1: 60, 3: 180, 5: 300, 15: 900, 30: 1800, 60: 3600})[chart.resolution()] || 300;
   const trades = {};
   for (const e of input.events) (trades[e.id] ||= {})[e.event] = e;
@@ -123,6 +145,22 @@ async (input) => {
     }
   }
 
+  for (const p of plan.pairs) {
+    const call = p.side === 'CE', name = `PLAN ${p.side}`, key = `plan ${p.side} ${p.minute}`;
+    const at = minute => {
+      const end = Math.floor((now + 19800) / 86400) * 86400 - 19800 + minute * 60;
+      return Math.floor((end - 1) / size) * size;
+    };
+    wanted[key + ' in'] = {kind: call ? 'arrow_up' : 'arrow_down', price: p.entry, time: at(p.minute), color: planColor[p.side], text: name + ' entry'};
+    if (p.reason) {
+      wanted[key + ' out'] = {kind: call ? 'arrow_down' : 'arrow_up', price: p.exit, time: at(p.exit_minute), color: '#6b7280', text: `${name} exit: ${p.reason}`};
+    } else {
+      put(p.target, p.side, name + ' target, or exit at 15:00');
+      put(p.entry, p.side, name + ' entered here on paper');
+      put(p.stop, p.side, name + ' stop-loss');
+    }
+  }
+
   // Labels: trades in the middle, levels at the right, and elsewhere if another label is too close.
   let span = Math.max(...rows.slice(-75).map(r => r.h)) - Math.min(...rows.slice(-75).map(r => r.l));
   try {
@@ -131,8 +169,9 @@ async (input) => {
   } catch (e) {}
   const height = Math.max(span, 1) * 20 / Math.max(frame.clientHeight - 120, 200), taken = [];
   const lines = Object.values(wanted).filter(w => w.kind === 'line');
+  const rank = line => line.plan ? 1 : line.dashed ? 2 : 0;
   const order = {center: ['center', 'left', 'right'], right: ['right', 'left', 'center']};
-  for (const line of lines.sort((a, b) => (a.dashed ? 1 : 0) - (b.dashed ? 1 : 0) || b.price - a.price)) {
+  for (const line of lines.sort((a, b) => rank(a) - rank(b) || b.price - a.price)) {
     const slots = order[line.align].flatMap(align => [[align, 'bottom', 0.5], [align, 'top', -0.5]]);
     const free = ([align, , side]) =>
       taken.every(t => t.align !== align || Math.abs(t.at - line.price - side * height) >= height * 0.95);
@@ -153,7 +192,7 @@ async (input) => {
     const base = {text: w.text, lock: true, disableSave: true, disableUndo: true};
     const id = w.kind === 'line'
       ? await chart.createShape({time: lastCandle.t, price: w.price}, {...base, shape: 'horizontal_line', overrides: {
-          linecolor: w.color, textcolor: w.color, linewidth: 2, linestyle: w.dashed ? 2 : 0, showLabel: true,
+          linecolor: w.color, textcolor: w.color, linewidth: 2, linestyle: w.style ?? (w.dashed ? 2 : 0), showLabel: true,
           horzLabelsAlign: w.align, vertLabelsAlign: w.vertical, fontsize: 12}})
       : await chart.createShape({time: w.time, price: w.price}, {...base, shape: w.kind, overrides: {
           color: w.color, arrowColor: w.color, fontsize: 13}});
@@ -164,14 +203,18 @@ async (input) => {
   if (!box) {
     box = document.createElement('div');
     box.id = 'odta-status';
-    box.style.cssText = 'position:fixed;z-index:99999;max-width:46vw;padding:4px 10px;border-radius:6px;opacity:.9;' +
-      'background:#131722;color:#fff;font:12px/1.4 sans-serif;pointer-events:none';
+    box.style.cssText = 'position:fixed;z-index:99999;padding:2px 8px;border-radius:4px;max-height:30px;overflow:hidden;' +
+      'background:#131722;color:#fff;font:11px/15px sans-serif;pointer-events:none';
     document.body.appendChild(box);
   }
   const place = frame.getBoundingClientRect();
-  box.style.top = place.top + 46 + 'px';
-  box.style.right = innerWidth - place.right + 90 + 'px';
+  // Between the range buttons and the clock in the chart's bottom bar, where it covers nothing
+  box.style.left = place.left + 325 + 'px';
+  box.style.right = innerWidth - place.right + 265 + 'px';
+  box.style.top = place.bottom - 36 + 'px';
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
-  box.textContent = `${input.status} | Last candle on this chart: ${candle} | Paper only. No tested Nifty setup has made money after costs.`;
-  return {last: candle, price, drawn: Object.values(s.drawn).map(d => d.text)};
+  box.textContent = `PAPER ONLY. In tests this plan lost Rs 174 to 181 per trade. ${plan.note} | Candle ${candle} | ${input.status}`;
+  const source = {1: 60, 5: 300}[chart.resolution()];
+  return {last: candle, price, candles: source && {size: source, as_of: s.refreshed, today, windows: s.windows,
+          rows: rows.slice(-1500).map(r => [r.t, r.o, r.h, r.l, r.c])}, drawn: Object.values(s.drawn).map(d => d.text)};
 }

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from odta.monitor.indmoney_chart import mark, read_signals
+from odta.monitor.indmoney_chart import mark, read_signals, todays_plan
 
 NOW = datetime(2027, 1, 1, 10, 30)
 
@@ -22,11 +22,12 @@ const minutes = (size, n) => days.slice(-n).flatMap(d => {
   }
   return out;
 });
-let res = '1', shapes = {}, next = 1; window.removed = []; window.resets = 0;
+let res = '1', shapes = {}, next = 1; window.removed = []; window.studies = [{id: 'v1', name: 'Volume'}, {id: 'v2', name: 'Volume'}]; window.resets = 0;
 const chart = {resolution: () => res, setResolution: (r, f) => { res = r; setTimeout(f, 5); },
   exportData: async () => ({data: res === '1D' ? daily : minutes(+res, 6)}),
   createShape: async (p, o) => { const id = 's' + next++; shapes[id] = {...p, ...o}; return id; },
   getAllShapes: () => Object.keys(shapes).map(id => ({id})),
+  getAllStudies: () => window.studies,
   removeEntity: id => { delete shapes[id]; removed.push(id); },
   setVisibleRange: async () => {}, resetData: () => { window.resets++; }};
 window.drawnShapes = () => Object.values(shapes);
@@ -80,9 +81,9 @@ def run(page, tmp_path, monkeypatch):
 
     monkeypatch.setattr("odta.monitor.indmoney_chart.datetime", Clock)
 
-    def go(*events, view=("5", 1)):
+    def go(*events, view=("5", 1), planned=None):
         write(tmp_path, *events, checked=NOW.isoformat())
-        return mark(page, view, tmp_path, settle=10)
+        return mark(page, view, tmp_path, planned, settle=10)
 
     return go
 
@@ -193,3 +194,37 @@ def test_browser_sandbox_stays_on(monkeypatch, tmp_path):
     monkeypatch.setattr(indmoney_chart, "home", lambda: tmp_path)
     options = indmoney_chart.open_browser(type("P", (), {"chromium": Chromium()}))
     assert options["chromium_sandbox"] is True
+
+
+def test_second_volume_indicator_is_removed(run, page):
+    run()
+    assert page.evaluate("removed") == ["v2"]
+
+
+def test_plan_is_drawn_from_the_candles_of_the_chart(run, page):
+    planned = todays_plan(run()["candles"])
+    assert planned["pairs"] or planned["waiting"] or planned["note"]
+    planned = {"note": "Plan: waiting", "pairs": [], "waiting": [
+        {"side": "CE", "level": 24985.0, "near": 24984.0, "far": 24975.0, "stop": 24974.0, "target": 25025.0},
+        {"side": "PE", "level": 25025.0, "near": 25026.0, "far": 25035.0, "stop": 25036.0, "target": 24985.0}]}
+    run(planned=planned)
+    drawn = texts(page)
+    assert "PLAN CE worst-case stop-loss" in drawn
+    assert any("PLAN CE entry: dip to 24,975.00-24,984.00, then 5-min close above 24,985.00" in t
+               and "PLAN PE target" in t for t in drawn)
+    assert "lost Rs 174 to 181 per trade" in page.inner_text("#odta-status")
+
+
+def test_open_and_closed_plan_pairs(run, page):
+    pair = {"side": "PE", "minute": 600, "entry": 25020, "stop": 25031, "target": 24980,
+            "exit_minute": None, "exit": None, "reason": None}
+    run(planned={"note": "", "waiting": [], "pairs": [pair]})
+    assert {"PLAN PE entry", "PLAN PE stop-loss", "PLAN PE target, or exit at 15:00"} <= {
+        t.split(" (")[0] for t in texts(page)}
+    closed = pair | {"exit_minute": 615, "exit": 24980, "reason": "target"}
+    run(planned={"note": "", "waiting": [], "pairs": [closed]})
+    assert "PLAN PE exit: target" in texts(page) and "PLAN PE stop-loss" not in texts(page)
+
+
+def test_sizes_without_five_minutes_give_no_plan(run):
+    assert todays_plan(run(view=("15", 5))["candles"]) is None

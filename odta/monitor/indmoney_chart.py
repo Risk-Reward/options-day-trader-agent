@@ -3,7 +3,8 @@
     python -m odta.monitor.indmoney_chart
 
 Two tabs: 1 day with 5-minute candles, and 5 days with 15-minute candles. Both get support and
-resistance, and the entry, stop-loss and exit of each signal in ~/.odta/signals. It uses INDmoney's
+resistance, today's paper plan (pair_plan.py), and the entry, stop-loss and exit of each signal in
+~/.odta/signals. It uses INDmoney's
 public page, so no login or MPIN is needed. It only draws: it never clicks and never orders.
 Close the window to stop it.
 """
@@ -16,11 +17,14 @@ from pathlib import Path
 
 from odta.broker.paytm.session import home
 from odta.constants import IST
+from odta.monitor.pair_plan import five_minute_candles, plan
 
 URL = "https://www.indmoney.com/indices/nifty-50/technicalchart"
 VIEWS = (("5", 1), ("15", 5))  # candle minutes, days shown
 CHECK_SECONDS = 15
 STALE = timedelta(minutes=2)
+PLAN_KEPT = timedelta(minutes=6)
+NO_PLAN = {"pairs": [], "waiting": [], "note": "For the plan, set one chart to 1 or 5 minutes"}
 SCRIPT = Path(__file__).with_name("indmoney_chart.js")
 
 
@@ -55,11 +59,22 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
     return status, agent, events
 
 
-def mark(page, view: tuple[str, int], folder: Path, settle: int = 2000) -> dict:
+def todays_plan(candles: dict | None) -> dict | None:
+    """The paper entries and exits, from the candles of a chart. None if its candles don't fit."""
+    if not candles:
+        return None
+    days = five_minute_candles(candles["rows"], candles["size"], candles["as_of"])
+    return plan(days, candles["today"], candles["windows"])
+
+
+def mark(
+    page, view: tuple[str, int], folder: Path, planned: dict | None = None, settle: int = 2000
+) -> dict:
     status, agent, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
     resolution, days = view
     return page.evaluate(SCRIPT.read_text(encoding="utf-8"), {
         "resolution": resolution, "view": days, "status": status, "agent": agent, "events": events,
+        "plan": planned or NO_PLAN,
         "settle": settle,
     })
 
@@ -87,13 +102,20 @@ def main() -> None:
         for page in pages:
             page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
         pages[0].bring_to_front()
-        shown = {}
+        shown, planned, planned_at = {}, None, datetime.now(IST)
         while any(not page.is_closed() for page in pages):
             for page, view in zip(pages, VIEWS):
                 if page.is_closed():
                     continue
                 try:
-                    result = mark(page, view, folder)
+                    if datetime.now(IST) - planned_at > PLAN_KEPT:
+                        planned = None
+                    result = mark(page, view, folder, planned)
+                    if new := todays_plan(result.get("candles")):
+                        if new != planned:  # print it, so that it can be read back later
+                            print(f"{datetime.now(IST):%H:%M:%S} {json.dumps(new)}", flush=True)
+                            result = mark(page, view, folder, new)
+                        planned, planned_at = new, datetime.now(IST)
                 except Error as e:  # the page was reloaded or closed meanwhile
                     result = {"waiting": str(e).splitlines()[0]}
                 line = result.get("waiting") or f"last candle {result['last']}, {result['price']}"

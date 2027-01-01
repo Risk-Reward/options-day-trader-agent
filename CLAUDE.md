@@ -169,6 +169,7 @@ daily_session (SequentialAgent)
 **odta/monitor/**: Live chart of the paper trades (started by `main.py`, paper mode only)
 - `trade_chart.py` - Reads trades and candles, serves `page.html`, saves one page per day in `~/.odta/charts`. It runs in the agent's process because DuckDB allows one, only reads, and must never stop trading
 - `indmoney_chart.py` - `chart.bat`: opens INDmoney's own public Nifty chart in Edge (separate profile, not signed in) and draws levels and signals from `~/.odta/signals`. Never make it sign in or click anything
+- `pair_plan.py` - Today's paper entries and exits for that chart, by the rules of `pair_all` in `docs/strategies/entry_exit_pair.md`. That test lost money, so nothing may buy from it
 - `fake_moves.py` - Marks likely fake breaks of support or resistance (inducement). Information only: tested, no edge. Do not use it for entries
 
 **odta/prompts/**: System prompts (dynamic instruction functions)

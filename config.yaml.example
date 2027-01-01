@@ -19,6 +19,10 @@ universe: "stocks"  # F&O stock options. "nifty" = NIFTY index options only, nee
 nifty:
   entries: "signals"  # paper trade the calculated signals. "none" = only show the signals
 
+stock_signals:  # signals on the NIFTY 50 shares. Shown only, nothing is bought. Needs indmoney
+  enabled: true
+  capital: 10000  # Rs per trade
+
 news:
   source: "nse_filings"  # free. "google_search" needs billing on the Gemini API key
 

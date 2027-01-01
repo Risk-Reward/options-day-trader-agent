@@ -49,7 +49,9 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
         else:
             agent |= {key: latest.get(key) for key in ("support", "resistance")}
             action = str(latest["action"]).replace("_", " ")
-            status = f"Agent {checked:%H:%M}: {action}. {latest['reason']}"
+            heavy = (latest.get("agents") or {}).get("heavyweights") or {}
+            top7 = f"Top 7 stocks {heavy['group']} (info only). " if heavy.get("group") else ""
+            status = f"Agent {checked:%H:%M}: {action}. {top7}{latest['reason']}"
     except (OSError, ValueError, KeyError, TypeError):
         status = "Agent has not written a signal yet"
     events = []

@@ -144,6 +144,14 @@ def test_page_without_chart_waits(page, run):
     assert "waiting" in run()
 
 
+def test_status_has_the_heaviest_stocks(tmp_path):
+    latest = {"checked_at": NOW.isoformat(), "action": "NO_TRADE", "reason": "No setup"}
+    for agents, text in (({}, "NO TRADE. No setup"), ({"heavyweights": {"group": "PUT"}},
+                         "NO TRADE. Top 7 stocks PUT (info only). No setup")):
+        (tmp_path / "latest.json").write_text(json.dumps(latest | {"agents": agents}))
+        assert read_signals(tmp_path, NOW)[0].endswith(text)
+
+
 def test_status_of_a_stopped_agent(tmp_path):
     write(tmp_path, ENTER, checked=(NOW - timedelta(minutes=9)).isoformat())
     status, _, events = read_signals(tmp_path, NOW)

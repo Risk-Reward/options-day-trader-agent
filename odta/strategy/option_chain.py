@@ -66,7 +66,7 @@ def read(contracts: list[dict], spot: float) -> dict | None:
         "put_oi_change": round(added["PE"]),
         "votes": {
             "pcr": (pcr >= PCR_UP) - (pcr <= PCR_DOWN),
-            "oi_change": _larger(added["PE"] - added["CE"], abs(added["PE"]) + abs(added["CE"])),
+            "oi_change": larger(added["PE"] - added["CE"], abs(added["PE"]) + abs(added["CE"])),
             "walls": (place < EDGE) - (place > 1 - EDGE),
             "premium": _premium_vote(changed, spot),
         },
@@ -84,10 +84,10 @@ def _premium_vote(contracts: list[dict], spot: float) -> int:
         bought = now > before
         up += c["change_oi"] * (1 if bought == (c["option_type"] == "CE") else -1)
         total += c["change_oi"]
-    return _larger(up, total)
+    return larger(up, total)
 
 
-def _larger(difference: float, total: float) -> int:
+def larger(difference: float, total: float) -> int:
     if not total:
         return 0
     return (difference / total > SHARE) - (difference / total < -SHARE)

@@ -68,9 +68,59 @@ class IndmoneyBroker(shared.PaytmBroker):
             "notes": notes,
         }
 
+    async def build_up(self, underlyings: list[str]) -> dict:
+        await self.connect()
+        futures = {u: self._master.futures(u) for u in underlyings}
+        options = {u: self._master.options(u) for u in underlyings}
+        quotes = await self._quotes.quotes(
+            [i for group in (*futures.values(), *options.values()) for i in group]
+        )
+        return {u: _build_up(futures[u], options[u], quotes) for u in underlyings}
+
     @staticmethod
     def _label(at: datetime) -> str:
         return at.strftime("%Y-%m-%dT%H:%M:%S+05:30")
+
+
+def _build_up(futures: list, options: list, quotes: dict) -> dict:
+    """Changes since yesterday's close. Contracts without a price or open interest are left out,
+    and open interest is added over all expiries, so a rolled position does not count."""
+    def known(instruments, side=None):
+        rows = [quotes.get(i.token) for i in instruments if side in (None, i.option_type)]
+        return [r for r in rows if r and r["oi"] is not None and r["change_oi"] is not None]
+
+    near = quotes.get(futures[0].token) if futures else None
+    before = near and near["ohlc"]["close"]
+    rows, calls, puts = known(futures), known(options, "CE"), known(options, "PE")
+    if not near or not before or not rows:
+        return {"problem": "no futures price or open interest"}
+    if not calls or not puts:
+        return {"problem": "no option open interest"}
+    total = {
+        name: (sum(r["oi"] for r in part), sum(r["change_oi"] for r in part))
+        for name, part in (("future", rows), ("call", calls), ("put", puts))
+    }
+    (oi, change), (call_oi, call_change), (put_oi, put_change) = total.values()
+    nearest = min(i.expiry for i in options)
+    largest = {
+        side: max(
+            (i for i in options if i.option_type == side and i.expiry == nearest),
+            key=lambda i: (quotes.get(i.token) or {}).get("oi") or 0,
+        ).strike
+        for side in ("CE", "PE")
+    }
+    return {
+        "future_price": near["last_price"],
+        "future_change_percent": round(100 * (near["last_price"] / before - 1), 2),
+        "future_oi": oi,
+        "future_oi_change": change,
+        "future_oi_change_percent": round(100 * change / (oi - change), 2) if oi != change else None,
+        "call_oi_change": call_change,
+        "put_oi_change": put_change,
+        "pcr": round(put_oi / call_oi, 2) if call_oi else None,
+        "largest_call_strike": largest["CE"],
+        "largest_put_strike": largest["PE"],
+    }
 
 
 if __name__ == "__main__":

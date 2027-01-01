@@ -250,6 +250,35 @@ def test_option_chain(ind):
     assert 0.4 < call["delta"] < 0.7
 
 
+def test_build_up_adds_all_expiries(ind):
+    ind.quotes["NFO_90001"] = {"live_price": 99, "prev_close": 100, "open_interest_change": -50}
+    ind.quotes["NFO_90002"] = {"open_interest": 3000, "open_interest_change": 200}
+    found = use_broker(lambda b: b.build_up(["RELIANCE", "NIFTY", "360ONE", "NOSUCH"]))
+    reliance = found["RELIANCE"]
+    assert (reliance["future_change_percent"], reliance["future_oi_change"]) == (-1.0, 1000)
+    assert reliance["future_oi_change_percent"] == 33.33
+    assert (reliance["pcr"], reliance["call_oi_change"]) == (1.0, 32 * 91)
+    assert found["NIFTY"]["future_oi"] == 2000  # not BANKNIFTY's
+    assert "futures" in found["360ONE"]["problem"] and "futures" in found["NOSUCH"]["problem"]
+
+
+def test_futures_cannot_be_ordered(ind):
+    async def steps(b):
+        await b.connect()
+        future = b._master.futures("RELIANCE")[0]
+        await b.simulate_order(order(future.symbol, symboltoken=future.token))
+
+    with pytest.raises(PaytmError, match="Unknown symbol"):
+        use_broker(steps)
+
+
+def test_an_unreadable_future_does_not_stop_the_options(ind):
+    lists = texts()
+    lists["fno"] = lists["fno"].replace("RELIANCE-", "RELIANCE?")
+    master = IndmoneyMaster(lists)
+    assert master.options("RELIANCE") and not master.futures("RELIANCE")
+
+
 def test_orders_are_simulated(ind):
     buy = order(symbol(), symboltoken="")
     assert use_broker(lambda b: b.simulate_order(buy))["status"] == "dry_run"

@@ -1,6 +1,7 @@
 """Live NIFTY signals: enter, stay out or exit, with every level. No model is involved.
 
     python -m odta.nifty_signals
+    python -m odta.nifty_signals --top7    (one reading of the 7 heaviest stocks)
 
 runs it on its own with INDmoney prices. With `universe: nifty`, main.py runs it next to the
 agent. It never places an order. Signals are for paper trading: no setup has passed its test.
@@ -9,6 +10,7 @@ Files, in ~/.odta/signals:
 - latest.json: the state at the last check
 - YYYY-MM-DD.jsonl: one line per entry or exit, only ever added to
 - YYYY-MM-DD-oi.jsonl: the option chain's reading every 5 minutes
+- heavyweights.json, YYYY-MM-DD-heavyweights.jsonl: the 7 heaviest stocks every 5 minutes
 - YYYY-MM-DD-market.json, signal-log.csv and market-log.csv: see odta/signal_log.py
 """
 
@@ -26,9 +28,10 @@ from odta.broker.paytm.session import PaytmError, home
 from odta.constants import DEFAULT_MAX_DAILY_LOSS, DEFAULT_MAX_OPEN_POSITIONS, IST, SATURDAY
 from odta.monitor import confidence
 from odta.risk.position_book import BrokerError
+from odta.strategy import heavyweights, option_chain
 from odta.strategy import nifty_setups as rules
 from odta.strategy import nifty_team as team
-from odta.strategy import option_chain
+from odta.tools.company_news import get_company_news
 from odta.tools.live_market import get_live_market
 
 logger = logging.getLogger("odta")
@@ -41,6 +44,8 @@ FRESH_MINUTES = 3  # an older trigger was missed, for example because the PC was
 ENTRY_MINUTES = 5  # how long an entry stays valid
 LATE_MINUTES = 3
 OI_MINUTES = 5  # between two lines of the open interest file
+HEAVY_SECONDS = 300  # between two readings of the 7 heaviest stocks
+NEWS_EVERY = 3  # of those readings: their company filings
 MARKET_SECONDS = 300  # between two readings of India VIX and the day's prices from NSE
 PREMIUM_SHARE = 0.01  # indicator_stack buys the option priced nearest to 1% of the index
 PREMIUM_TOLERANCE = 0.3
@@ -79,6 +84,8 @@ class NiftySignals:
         self._signals: list[dict] = []
         self._oi_readings: list[dict] = []  # today's, every 5 minutes
         self._live: dict = {}  # NSE's last values: India VIX, the day's prices, stocks up and down
+        self._heavy: dict = {}  # the last reading of the 7 heaviest stocks
+        self._filings: dict = {}
         self.latest: dict = {}
 
     # --- what the agent and the risk checks use ---
@@ -120,7 +127,7 @@ class NiftySignals:
 
     def _start_day(self, now: datetime) -> None:
         self._day, self._history, self._signals, self._agents = now.date(), None, [], {}
-        self._live = {}
+        self._live, self._heavy, self._filings = {}, {}, {}
         self._oi_readings = _json_lines(_folder() / f"{self._day}-oi.jsonl")
         path = _folder() / f"{now.date()}.jsonl"
         if not path.exists():
@@ -555,7 +562,7 @@ class NiftySignals:
             **self._windows,
             **(levels or {}),
             "setups": setups or {},
-            "agents": self._agents,
+            "agents": self._agents | ({"heavyweights": self._heavy} if self._heavy else {}),
             "open_signals": self._open(),
             "paper_only": True,
             "note": "No NIFTY setup has made reliable money after costs in tests.",
@@ -601,11 +608,55 @@ class NiftySignals:
             # Until the first success, try again soon: a signal can come at 09:30
             await asyncio.sleep(MARKET_SECONDS if self._live else CHECK_SECONDS)
 
+    async def update_heavyweights(self, with_news: bool = False) -> dict | None:
+        """Read the 7 heaviest stocks and Nifty in market hours. It changes no signal."""
+        now = datetime.now(IST).replace(tzinfo=None)
+        minute = now.hour * 60 + now.minute
+        if now.weekday() >= SATURDAY or not rules.OPEN <= minute < rules.CLOSE:
+            return None
+        if self._day != now.date():
+            return None  # no check yet today
+        names = [*heavyweights.WEIGHTS, heavyweights.INDEX]
+        found = heavyweights.view((await self._call("get_build_up", underlyings=names))["data"])
+        if with_news:
+            self._filings = await _filings()
+        self._heavy = {"time": now.isoformat(timespec="seconds")} | found | {"news": self._filings}
+        path = _folder() / "heavyweights.json"
+        partial = path.with_suffix(".part")
+        partial.write_text(json.dumps(self._heavy, indent=1), encoding="utf-8")
+        partial.replace(path)
+        line = {k: v for k, v in self._heavy.items() if k not in ("news", "evidence")}
+        with open(_folder() / f"{self._day}-heavyweights.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line) + "\n")
+        return self._heavy
+
+    async def _watch_heavyweights(self, ready) -> None:
+        """Beside the checks and not in them: about 3,000 contracts take a few seconds."""
+        readings = 0
+        while True:
+            found = None
+            try:
+                if ready():
+                    found = await self.update_heavyweights(with_news=readings % NEWS_EVERY == 0)
+            except (BrokerError, PaytmError) as e:
+                logger.warning("No reading of the 7 heaviest stocks: %s", e)
+                self._heavy = {}  # an old one must not look current
+                found = {}
+            except Exception:
+                logger.exception("Could not read the 7 heaviest stocks, trying again")
+                self._heavy = {}
+                found = {}
+            readings += bool(found)
+            await asyncio.sleep(CHECK_SECONDS if found is None else HEAVY_SECONDS)
+
     # --- running ---
 
     async def run(self, ready=lambda: True) -> None:
         """Check until cancelled. ready says whether the broker may be called yet."""
-        market = asyncio.create_task(self._watch_market())
+        beside = [
+            asyncio.create_task(self._watch_market()),
+            asyncio.create_task(self._watch_heavyweights(ready)),
+        ]
         try:
             while True:
                 try:
@@ -617,7 +668,24 @@ class NiftySignals:
                     logger.exception("NIFTY signal check failed, trying again")
                 await asyncio.sleep(CHECK_SECONDS)
         finally:
-            market.cancel()
+            for task in beside:
+                task.cancel()
+
+
+async def _filings() -> dict:
+    """Today's and yesterday's filings of the 7 stocks. Press news, such as oil or a war, is not in them."""
+    found = await get_company_news(list(heavyweights.WEIGHTS), days_back=1)
+    if found["status"] != "success":
+        return {"problem": found["reason"]}
+    return {
+        "as_of": found["as_of"],
+        "source": found["source"],
+        "not_covered": found["not_covered"],
+        "filings": {
+            name: company["announcements"][:3] for name, company in found["companies"].items()
+            if company.get("announcements")
+        },
+    }
 
 
 def _json_lines(path) -> list[dict]:
@@ -647,6 +715,7 @@ async def _run_alone() -> None:
         "search_scrip": lambda a: broker.search(a["exchange"], a["searchscrip"]),
         "get_ltp_data": lambda a: broker.ltp(a["exchange"], a["tradingsymbol"], a["symboltoken"]),
         "get_option_chain": lambda a: broker.chain(a["underlying"], a["expiry"], a["strikes"]),
+        "get_build_up": lambda a: broker.build_up(a["underlyings"]),
     }
 
     async def call(tool: str, **a) -> dict:
@@ -669,11 +738,23 @@ async def _run_alone() -> None:
         await broker.close()
 
 
+async def _show_heavyweights() -> None:
+    """One reading, at any time of the day and next to a running agent. It writes no file."""
+    from odta.broker.indmoney.server import IndmoneyBroker
+
+    broker = IndmoneyBroker()
+    try:
+        names = [*heavyweights.WEIGHTS, heavyweights.INDEX]
+        print(heavyweights.table(heavyweights.view(await broker.build_up(names))))
+    finally:
+        await broker.close()
+
+
 def main() -> int:
     load_dotenv()
     logging.basicConfig(level=logging.WARNING)
     try:
-        asyncio.run(_run_alone())
+        asyncio.run(_show_heavyweights() if "--top7" in sys.argv[1:] else _run_alone())
     except PaytmError as e:
         print(e)
         return 1

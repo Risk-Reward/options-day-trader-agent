@@ -1,0 +1,153 @@
+"""The marks on INDmoney's chart, on a stand-in page with the same chart functions."""
+
+import json
+import os
+from datetime import datetime, timedelta
+
+import pytest
+
+from odta.monitor.indmoney_chart import mark, read_signals
+
+NOW = datetime(2027, 1, 1, 10, 30)
+
+PAGE = """<body><iframe id="tradingview_1"></iframe><script>
+const T = s => Date.parse(s + '+05:30') / 1000, days = [];
+for (let d = new Date('2026-09-01T00:00Z'); d < new Date('2027-01-02T00:00Z'); d.setUTCDate(d.getUTCDate() + 1))
+  if (d.getUTCDay() % 6) days.push(d.toISOString().slice(0, 10));
+const daily = days.map((d, i) => [T(d + 'T09:15'), 25000, 25100 + i, 24900 - (days.length - i), 25050]);
+const minutes = (size, n) => days.slice(-n).flatMap(d => {
+  const out = [], end = d === '2027-01-01' ? T(d + 'T10:30') : T(d + 'T15:30');
+  for (let t = T(d + 'T09:15'), i = 0; t <= end; t += size * 60, i++) {
+    const c = 25000 + [0, 10, 20, 10, 0, -10, -20, -10][i % 8]; out.push([t, c, c + 5, c - 5, c]);
+  }
+  return out;
+});
+let res = '1', shapes = {}, next = 1; window.removed = []; window.resets = 0;
+const chart = {resolution: () => res, setResolution: (r, f) => { res = r; setTimeout(f, 5); },
+  exportData: async () => ({data: res === '1D' ? daily : minutes(+res, 6)}),
+  createShape: async (p, o) => { const id = 's' + next++; shapes[id] = {...p, ...o}; return id; },
+  getAllShapes: () => Object.keys(shapes).map(id => ({id})),
+  removeEntity: id => { delete shapes[id]; removed.push(id); },
+  setVisibleRange: async () => {}, resetData: () => { window.resets++; }};
+window.drawnShapes = () => Object.values(shapes);
+document.querySelector('iframe').contentWindow.tradingViewApi =
+  {activeChart: () => chart, resetCache() {}, applyOverrides() {}};
+</script></body>"""
+
+ENTER = {"id": "a", "event": "ENTER", "time": "2027-01-01T10:02:00", "side": "CE", "spot": 25010,
+         "option_symbol": "NIFTY05JAN2725000CE", "entry_premium": 150, "stop_premium": 90,
+         "index_stop": 24960, "index_target": 25090}
+EXIT = ENTER | {"event": "EXIT", "time": "2027-01-01T10:20:00", "spot": 25090, "exit_reason": "target"}
+
+
+@pytest.fixture(scope="module")
+def browser():
+    api = pytest.importorskip("playwright.sync_api")
+    with api.sync_playwright() as playwright:
+        try:
+            browser = playwright.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+        except api.Error:
+            pytest.skip("no browser installed")
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(browser):
+    page = browser.new_page()
+    page.clock.set_fixed_time(NOW.isoformat() + "+05:30")
+    page.set_content(PAGE)
+    yield page
+    page.close()
+
+
+def write(folder, *events, checked=None):
+    checked = checked or datetime.now().isoformat()
+    (folder / "latest.json").write_text(json.dumps(
+        {"checked_at": checked, "action": "NO_TRADE", "reason": "No setup gives a signal now"}
+    ))
+    lines = "".join(json.dumps(e) + "\n" for e in events)
+    (folder / "2027-01-01.jsonl").write_text(lines + '{"id": "half')
+
+
+@pytest.fixture
+def run(page, tmp_path, monkeypatch):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.replace(tzinfo=tz)
+
+    monkeypatch.setattr("odta.monitor.indmoney_chart.datetime", Clock)
+
+    def go(*events, view=("5", 1)):
+        write(tmp_path, *events, checked=NOW.isoformat())
+        return mark(page, view, tmp_path, settle=10)
+
+    return go
+
+
+def texts(page):
+    return [s["text"] for s in page.evaluate("drawnShapes()")]
+
+
+def test_levels_of_completed_days_are_drawn_once(run, page):
+    result = run()
+    drawn = texts(page)
+    assert any(t.startswith("Resistance:") and "5-day high" in t and "3-month high" in t for t in drawn)
+    assert any(t.startswith("Support:") and "3-month low" in t for t in drawn)
+    assert result["last"] == "10:30"
+    assert run() and texts(page) == drawn
+
+
+def test_entry_stop_and_target_then_exit(run, page):
+    run(ENTER)
+    drawn = texts(page)
+    assert {"Paper: entry", "Stop-loss", "Target"} <= set(drawn)
+    assert any("NIFTY05JAN2725000CE at 150" in t for t in drawn)
+    run(ENTER, EXIT)
+    drawn = texts(page)
+    assert {"Paper: entry", "Paper: exit, target"} <= set(drawn)
+    assert "Stop-loss" not in drawn
+
+
+def test_pair_that_is_not_traded_says_so(run, page):
+    run(ENTER | {"tradable": False})
+    assert "Info only, not traded: entry" in texts(page)
+
+
+def test_reload_draws_everything_again(run, page):
+    run(ENTER)
+    before = sorted(texts(page))
+    page.set_content(PAGE)
+    page.evaluate("delete window.__odta")
+    run(ENTER)
+    assert sorted(texts(page)) == before
+
+
+def test_line_deleted_by_hand_comes_back(run, page):
+    run(ENTER)
+    before = sorted(texts(page))
+    page.evaluate("() => { const c = document.querySelector('iframe').contentWindow.tradingViewApi"
+                  ".activeChart(); c.removeEntity(c.getAllShapes()[0].id) }")
+    run(ENTER)
+    assert sorted(texts(page)) == before
+
+
+def test_five_day_view(run):
+    assert run(view=("15", 5))["drawn"]
+
+
+def test_page_without_chart_waits(page, run):
+    page.set_content("<body></body>")
+    assert "waiting" in run()
+
+
+def test_status_of_a_stopped_agent(tmp_path):
+    write(tmp_path, ENTER, checked=(NOW - timedelta(minutes=9)).isoformat())
+    status, events = read_signals(tmp_path, NOW)
+    assert status.startswith("Agent is not running")
+    assert [e["id"] for e in events] == ["a"]
+
+
+def test_no_signal_files(tmp_path):
+    assert read_signals(tmp_path, NOW) == ("Agent has not written a signal yet", [])

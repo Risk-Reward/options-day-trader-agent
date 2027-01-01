@@ -2,7 +2,8 @@
 
     python -m odta.stock_signals
 
-runs it on its own with INDmoney prices. main.py runs it with `stock_signals: enabled: true`.
+runs it on its own with INDmoney prices, and with --check once, as of 15:29 if the market has closed,
+without writing any file. main.py runs it with `stock_signals: enabled: true`.
 It never places an order, not even on paper: no rule has passed its test on shares.
 
 Files, in ~/.odta/signals:
@@ -51,8 +52,9 @@ class StockSignals:
         self._recorded: set[str] = set()
         self.latest: dict = {}
 
-    async def check(self) -> dict:
-        now = datetime.now(IST).replace(tzinfo=None)
+    async def check(self, at: datetime | None = None) -> dict:
+        """at looks back to an earlier time of today, and writes no file."""
+        now = at or datetime.now(IST).replace(tzinfo=None)
         if self._day != now.date():
             self._day, self._history = now.date(), {}
             self._recorded = self._read_recorded()
@@ -68,9 +70,10 @@ class StockSignals:
                 continue
             shares.append({"symbol": symbol} | levels)
             signals += [self._describe(symbol, trade, levels["price"]) for trade in found]
-        for signal in signals:
-            self._record(signal, now)
-        return self._publish(now, shares, signals, skipped)
+        if at is None:
+            for signal in signals:
+                self._record(signal, now)
+        return self._publish(now, shares, signals, skipped, write=at is None)
 
     async def _check_share(self, symbol: str, now: datetime) -> tuple[list[dict], dict]:
         opened = now.replace(hour=9, minute=15, second=0, microsecond=0)
@@ -163,7 +166,7 @@ class StockSignals:
             with open(self._path(), "a", encoding="utf-8") as f:
                 f.write(json.dumps(line) + "\n")
 
-    def _publish(self, now, shares, signals, skipped, problem=None) -> dict:
+    def _publish(self, now, shares, signals, skipped, problem=None, write=True) -> dict:
         entries = [s for s in signals if s["action"] == "ENTER" and not s["exit_reason"]]
         names = ", ".join(f"{s['side']} {s['symbol']}" for s in entries)
         best = max(stocks.EVIDENCE.values(), key=lambda e: e.won)
@@ -180,6 +183,8 @@ class StockSignals:
             "capital": self._capital,
             "signals_only": True,
         }
+        if not write:
+            return self.latest
         path = _folder() / "stocks-latest.json"
         partial = path.with_suffix(".part")
         partial.write_text(json.dumps(self.latest, indent=1), encoding="utf-8")
@@ -228,7 +233,7 @@ def _folder():
     return folder
 
 
-async def _run_alone() -> None:
+async def _run_alone(once: bool) -> None:
     from odta.broker.indmoney.server import IndmoneyBroker
 
     broker = IndmoneyBroker()
@@ -242,6 +247,12 @@ async def _run_alone() -> None:
     try:
         await broker.connect()
         print("Reading 50 shares. The first check takes a few minutes.")
+        if once:
+            now = datetime.now(IST).replace(tzinfo=None)
+            latest = await signals.check(min(now, now.replace(hour=15, minute=29, second=0)))
+            print("\n" + table(latest))
+            print(f"Checked {len(latest['shares'])} of {len(stocks.NIFTY_50)} shares")
+            return
         while True:
             print("\n" + table(await signals.check()))
             await asyncio.sleep(_seconds_to_next_candle(datetime.now(IST)))
@@ -253,7 +264,7 @@ def main() -> int:
     load_dotenv()
     logging.basicConfig(level=logging.WARNING)
     try:
-        asyncio.run(_run_alone())
+        asyncio.run(_run_alone("--check" in sys.argv[1:]))
     except PaytmError as e:
         print(e)
         return 1

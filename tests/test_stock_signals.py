@@ -139,3 +139,13 @@ def test_late_candles_and_a_closed_market(folder, monkeypatch):
     assert "last candle" in (asyncio.run(signals.check()))["not_checked"]["GOOD"]
     clock_at(monkeypatch, 16 * 60)
     assert (asyncio.run(signals.check()))["conclusion"] == "The market is closed"
+
+
+def test_a_look_back_after_the_close_writes_nothing(folder, monkeypatch):
+    broker = Broker({"GOOD": pd.concat([earlier(), falling_day()])})
+    clock_at(monkeypatch, 16 * 60)
+    at = (DAY + timedelta(hours=15, minutes=29)).to_pydatetime()
+    latest = asyncio.run(StockSignals(broker.call, symbols=["GOOD"]).check(at))
+    fade = next(s for s in latest["signals"] if s["rule"] == "FADE")
+    assert fade["exit_time"] == "15:00"
+    assert not list(folder.glob("*")) if folder.exists() else True

@@ -4,8 +4,8 @@
     python -m odta.zones.server --local    this computer only
     python -m odta.zones.server --save DIR a copy of the page with today's prices, then stop
 
-It reads prices and shows them. It has no order call, and it runs apart from the trading agent, so a
-failure here cannot stop trading.
+It shows prices, and the signals that the agent wrote. It has no order call, and it runs apart from
+the trading agent, so a failure here cannot stop trading.
 """
 
 import argparse
@@ -13,6 +13,7 @@ import hmac
 import ipaddress
 import json
 import logging
+import os
 import secrets
 import shutil
 import socket
@@ -25,7 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from odta.broker.paytm.session import home
-from odta.zones.desk import Desk
+from odta.zones import agent
+from odta.zones.desk import RULES_TESTED, Desk, current_time, is_open
 
 logger = logging.getLogger("odta.zones")
 
@@ -82,6 +84,18 @@ class Door:
             return 403, None
 
 
+def agents_view() -> dict:
+    """The agent's signals, read anew for each request."""
+    now = current_time()
+    return agent.safely(now, is_open(now), RULES_TESTED)
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows this option lets two programs share one port, so a second start goes unnoticed
+    allow_reuse_address = os.name != "nt"
+
+
 def file_name(symbol: str) -> str:
     return symbol.replace("&", "_")
 
@@ -104,7 +118,7 @@ def handler(desk: Desk, door: Door):
                 return self._end(401)
             board = desk.board()
             if path == "/data/board.json":
-                return self._json(board)
+                return self._json(board | {"agent": agents_view()})
             names = [r["symbol"] for r in board["rows"]] + (["NIFTY"] if board["ready"] else [])
             symbol = next((s for s in names if path == f"/data/s/{file_name(s)}.json"), None)
             if symbol is None:
@@ -154,7 +168,11 @@ def save_copy(desk: Desk, folder: Path) -> None:
     shutil.copytree(PAGE, folder, dirs_exist_ok=True)
     data = folder / "data"
     data.mkdir(exist_ok=True)
-    board = desk.board()
+    view = agents_view()
+    if not view.get("checked"):
+        view = {"problem": "The agent's signals are only in the live app, on the computer that runs it.",
+                "conclusion": view["conclusion"]}
+    board = desk.board() | {"agent": view}
     symbols = ["NIFTY", *(r["symbol"] for r in board["rows"])]
     groups = [symbols[i:i + COPY_SHARES] for i in range(0, len(symbols), COPY_SHARES)]
     for number, group in enumerate(groups):
@@ -164,7 +182,7 @@ def save_copy(desk: Desk, folder: Path) -> None:
     (data / "board.json").write_text(json.dumps(board), encoding="utf-8")
 
 
-def _wifi_address() -> str | None:
+def wifi_address() -> str | None:
     """This computer's address on the local network. Nothing is sent."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
@@ -189,7 +207,7 @@ def main() -> int:
         return 0
     door = Door()
     try:
-        server = ThreadingHTTPServer(
+        server = Server(
             ("127.0.0.1" if options.local else "0.0.0.0", options.port), handler(desk, door)
         )
     except OSError as e:
@@ -198,7 +216,7 @@ def main() -> int:
     threading.Thread(target=desk.run, daemon=True).start()
     here = f"http://localhost:{options.port}"
     print(f"Zone desk is running. On this laptop: {here}")
-    if not options.local and (address := _wifi_address()):
+    if not options.local and (address := wifi_address()):
         print(f"On your phone, on the same Wi-Fi: http://{address}:{options.port}   PIN: {door.pin}")
         print("If Windows asks about the firewall, allow private networks.")
     print("Keep this window open. Close it to stop.")

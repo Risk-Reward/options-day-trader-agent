@@ -1,5 +1,6 @@
 """Keeps the board and every share's zones up to date, and describes them for the page."""
 
+import json
 import logging
 import math
 import time
@@ -7,8 +8,11 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 
+from odta.broker.paytm.session import home
 from odta.constants import IST, SATURDAY
+from odta.monitor.confidence import LIMIT
 from odta.strategy.option_chain import BUILD_UPS
+from odta.utils.files import replace_text
 from odta.zones import feed, rules
 
 logger = logging.getLogger("odta.zones")
@@ -24,7 +28,9 @@ RECENT_TRAP = 4  # 15-minute candles
 CANDLE_SECONDS, PRICE_SECONDS = 300, 60
 AFTER_CLOSE = 5  # minutes to go on reading, for the last candle
 DELAY_SECONDS = 20  # after a candle closes, until Yahoo has it
-LIMIT = 55  # percent. Pritam's rule of 1 January 2027: entries only at or above it
+MARKS_FILE = "zones.json"  # in ~/.odta/signals, for the marks on INDmoney's chart
+MARKS = 2  # order blocks and levels on each side of the price
+IST_SECONDS = 19800
 
 # docs/strategies/order_blocks.md, 15-minute candles, target twice the risk, after costs.
 # Shares: Rs per Rs 10,000 trade. NIFTY: Rs per lot of an at-the-money option, without time decay.
@@ -40,6 +46,14 @@ EVIDENCE = {
         "trap": {"won": 36.9, "trades": 7208, "average": -96},
     },
 }
+
+
+RULES_TESTED = [
+    (f"{name} on {where}", e["won"])
+    for group, where in (("shares", "shares"), ("nifty", "NIFTY"))
+    for key, e in EVIDENCE[group].items()
+    if (name := {"zone": "the order block", "trap": "the trap", "board": "the strongest list"}[key])
+]
 
 
 def takeable(evidence: dict) -> bool:
@@ -91,7 +105,7 @@ class Desk:
 
     def load(self, symbols=None) -> None:
         """A month of five-minute and a year of daily candles for every share."""
-        now = _now()
+        now = current_time()
         self._say("Reading the list of F&O shares from NSE")
         shares = feed.fno_shares()
         if symbols:
@@ -124,7 +138,7 @@ class Desk:
             self._five[symbol] = today
 
         self._failed = feed.many(self._shares, "5m", "1d", each)
-        self._prices, self._prices_at = {}, _now()
+        self._prices, self._prices_at = {}, current_time()
 
     def update_prices(self) -> None:
         self._quotes = self._live.read(self._shares)
@@ -132,14 +146,14 @@ class Desk:
         rest = [s for s in self._shares if s not in live]
         self._prices = feed.last_prices(rest) | live
         if self._prices:
-            self._prices_at = _now()
+            self._prices_at = current_time()
 
     def run(self) -> None:
         """Until the program stops. A failure is shown on the page, and tried again."""
         next_candles = 0.0
         while True:
             try:
-                now = _now()
+                now = current_time()
                 if self._loaded_day != now.date():
                     self.load()
                     next_candles = _next_candle(time.time())
@@ -152,10 +166,43 @@ class Desk:
                     else:
                         self.update_prices()
                     self.build()
+                self.save_marks()
             except Exception as e:
                 logger.exception("The update failed, trying again")
                 self._say(f"The last update failed: {e}. Trying again.")
             time.sleep(PRICE_SECONDS)
+
+    def save_marks(self) -> None:
+        """NIFTY's order blocks and liquidity for INDmoney's chart, so that it shows the same ones."""
+        folder = home() / "signals"
+        folder.mkdir(exist_ok=True)
+        try:
+            replace_text(folder / MARKS_FILE, json.dumps(self.marks()))
+        except OSError as e:
+            logger.warning("The marks for the chart were not saved: %s", e)
+
+    def marks(self) -> dict:
+        now, tested = current_time(), EVIDENCE["nifty"]["zone"]
+        frame = self._timeframe(feed.NIFTY, MAIN, now, self._board["nifty"]["price"])
+        tag = f"{'TAKEABLE' if takeable(tested) else 'SKIP'} {tested['won']:.0f}%"
+
+        def both(items):
+            return [x for side in (1, -1) for x in [i for i in items if i["side"] == side][:MARKS]]
+
+        return {
+            "checked_at": now.isoformat(timespec="seconds"),
+            "zones": [
+                {"side": z["side"], "low": z["low"], "high": z["high"],
+                 "time": z["time"] - IST_SECONDS,
+                 "text": f"{'Demand' if z['side'] > 0 else 'Supply'} order block, {z['state']} | {tag}"}
+                for z in both(frame["zones"])
+            ],
+            "levels": [
+                {"side": x["side"], "price": x["price"],
+                 "text": "liquidity" + (f" x{x['touches']}" if x["touches"] > 1 else "")}
+                for x in both(frame["levels"])
+            ],
+        }
 
     def _say(self, message: str) -> None:
         self._board = self._board | {"message": message}
@@ -166,7 +213,7 @@ class Desk:
         return self._board
 
     def build(self) -> None:
-        now = _now()
+        now = current_time()
         five = dict(self._five)
         day = five[feed.NIFTY].index[-1].date()
         nifty = self._describe(feed.NIFTY, now, day, 0.0, 0)
@@ -203,7 +250,7 @@ class Desk:
             "missing": missing,
             "evidence": EVIDENCE,
             "limit": LIMIT,
-            "conclusion": self._conclusion(rows, up, down),
+            "mood": self._mood(rows, up, down),
         }
 
     def _price_time(self, day) -> str:
@@ -212,22 +259,13 @@ class Desk:
         return f"{feed.CLOSE // 60}:{feed.CLOSE % 60}" if over else f"{at:%H:%M}"
 
     @staticmethod
-    def _conclusion(rows, up, down) -> dict:
+    def _mood(rows, up, down) -> str:
         mood = (
             "Most shares are rising" if up > 1.5 * down else
             "Most shares are falling" if down > 1.5 * up else "The market is mixed"
         )
         at_zone = sum(1 for r in rows if r["zone"] and r["zone"]["inside"])
-        tests = [e for group in EVIDENCE.values() for e in group.values()]
-        best = max(tests, key=lambda e: e["won"])
-        allowed = any(map(takeable, tests))
-        return {
-            "action": "Entries are allowed" if allowed else "No trade",
-            "market": f"{mood}: {up} up, {down} down. {at_zone} shares are inside an order block.",
-            "reason": "A rule has passed its test." if allowed else (
-                f"Our best rule won {best['won']:g}% in its test, and you enter only at {LIMIT}% or above."
-            ),
-        }
+        return f"{mood}: {up} up, {down} down. {at_zone} shares are inside an order block."
 
     def _frame(self, symbol: str, timeframe: str) -> pd.DataFrame:
         minutes = TIMEFRAMES[timeframe]
@@ -323,7 +361,7 @@ class Desk:
 
     def share(self, symbol: str) -> dict:
         """One share in every timeframe, for its chart."""
-        now = _now()
+        now = current_time()
         row = self._board["nifty"] if symbol == feed.NIFTY else next(
             r for r in self._board["rows"] if r["symbol"] == symbol)
         frames = {t: self._timeframe(symbol, t, now, row["price"]) for t in TIMEFRAMES}
@@ -403,7 +441,7 @@ def _zone(zone: rules.Zone) -> dict:
     }
 
 
-def _now() -> datetime:
+def current_time() -> datetime:
     return datetime.now(IST).replace(tzinfo=None)
 
 

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from odta.monitor.indmoney_chart import Overview, mark, read_signals
+from odta.monitor.indmoney_chart import Overview, mark, read_signals, read_zones, save_plan
 
 NOW = datetime(2027, 1, 1, 10, 30)
 
@@ -26,6 +26,7 @@ let res = '1', shapes = {}, next = 1; window.removed = []; window.studies = [{id
 const chart = {resolution: () => res, setResolution: (r, f) => { res = r; setTimeout(f, 5); },
   exportData: async () => ({data: res === '1D' ? daily : minutes(+res, 6).slice(-(window.loaded || 9999))}),
   createShape: async (p, o) => { const id = 's' + next++; shapes[id] = {...p, ...o}; return id; },
+  createMultipointShape: async (p, o) => { if (window.noBoxes) throw new Error("no"); const id = 's' + next++; shapes[id] = {points: p, ...o}; return id; },
   getAllShapes: () => Object.keys(shapes).map(id => ({id})),
   getAllStudies: () => window.studies,
   removeEntity: id => { delete shapes[id]; removed.push(id); },
@@ -313,3 +314,71 @@ def test_chart_between_two_loads_is_no_error(run, page, name):
         result = run(ENTER)
     assert "waiting" not in result
     assert "SKIP 45%, avg Rs +300 | Paper: entry" in texts(page)
+
+
+def block(side, low, text="Demand order block, fresh | SKIP 34%", at="2027-01-01T09:45"):
+    time = int(datetime.fromisoformat(at + "+05:30").timestamp())
+    return {"side": side, "low": low, "high": low + 20, "time": time, "text": text}
+
+
+def write_zones(folder, zones, levels=(), checked=NOW):
+    (folder / "zones.json").write_text(json.dumps(
+        {"checked_at": checked.isoformat(), "zones": zones, "levels": list(levels)}))
+
+
+def boxes(page):
+    return [s for s in page.evaluate("drawnShapes()") if s.get("shape") == "rectangle"]
+
+
+def test_order_blocks_of_zone_desk_are_boxes(run, page, tmp_path):
+    near, far = block(1, 24950), block(1, 24900)
+    write_zones(tmp_path, [near, far, block(-1, 25060, "Supply order block, tested | SKIP 34%")])
+    assert run()["blocks"] == 2  # the one-day chart has the nearest on each side
+    drawn = boxes(page)
+    assert {b["text"] for b in drawn} == {near["text"], "Supply order block, tested | SKIP 34%"}
+    first = next(b for b in drawn if b["text"] == near["text"])
+    assert [p["price"] for p in first["points"]] == [24970, 24950]
+    assert first["points"][0]["time"] == near["time"] and first["lock"]
+    run()
+    assert boxes(page) == drawn
+    write_zones(tmp_path, [near])
+    assert run()["blocks"] == 1 and len(boxes(page)) == 1
+    assert run(view=("15", 5))["blocks"] == 1
+
+
+def test_five_day_chart_has_two_order_blocks_on_a_side(run, page, tmp_path):
+    write_zones(tmp_path, [block(1, 24950), block(1, 24900), block(1, 24850)])
+    assert run(view=("15", 5))["blocks"] == 2
+
+
+def test_liquidity_joins_a_level_at_the_same_price(run, page, tmp_path):
+    write_zones(tmp_path, [], [{"side": -1, "price": 24986.0, "text": "liquidity x2"},
+                               {"side": 1, "price": 25042.0, "text": "liquidity"}])
+    run()
+    drawn = texts(page)
+    assert "Support: swing low (agent), liquidity x2" in drawn
+    assert "Resistance: liquidity" in drawn
+
+
+def test_old_order_blocks_are_not_drawn(run, page, tmp_path):
+    write_zones(tmp_path, [block(1, 24950)], checked=NOW - timedelta(minutes=9))
+    assert run()["blocks"] == 0
+    assert "Zone desk is not running" in page.inner_text("#odta-status")
+    assert read_zones(tmp_path / "none", NOW)["zones"] == []
+
+
+def test_refused_order_blocks_leave_the_other_marks(run, page, tmp_path):
+    write_zones(tmp_path, [block(1, 24950)])
+    page.evaluate("window.noBoxes = true")
+    result = run(ENTER)
+    assert "waiting" not in result and "Stop-loss" in texts(page)
+    assert "could not be drawn" in page.inner_text("#odta-status")
+
+
+def test_possible_entries_are_saved_for_zone_desk(tmp_path, capsys):
+    save_plan(tmp_path, None, NOW)
+    assert not list(tmp_path.iterdir())
+    save_plan(tmp_path, {"note": "n", "lines": [], "pairs": []}, NOW)
+    assert json.loads((tmp_path / "plan.json").read_text())["checked_at"] == NOW.isoformat()
+    save_plan(tmp_path / "missing", {"note": "n"}, NOW)  # only a message
+    assert "did not get" in capsys.readouterr().out

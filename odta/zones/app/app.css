@@ -34,10 +34,13 @@ section > .sector:first-child { border-top: 0; }
 .key i { display: inline-block; width: 18px; height: 10px; margin-inline-end: 6px; border: 1px solid; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 16px 24px; margin: 0; }
 .facts dd { margin: 0; }
+.places { padding-block: 8px 0; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--rule); padding-block: 8px; }
 .end { border-block: 1px solid var(--mark); padding-block: 16px; }
 .pin { max-width: 340px; margin: 14vh auto 0; padding: 16px; }
 @media (max-width: 700px) {
-  .pair { grid-template-columns: minmax(0, 1fr); }
+  .pair, .two { grid-template-columns: minmax(0, 1fr); }
   .pair h2 { display: none; } /* the switch above names the side */
   .pair[data-side="1"] > :last-child, .pair[data-side="-1"] > :first-child { display: none; }
 }

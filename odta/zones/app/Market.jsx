@@ -6,7 +6,9 @@ import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {VStack} from '@astryxdesign/core/VStack';
+import {Conclusion} from './Conclusion.jsx';
 import {Map} from './Map.jsx';
+import {ShareSignals} from './Signals.jsx';
 import {number, percent, plain, tone} from './format.js';
 
 const SHOWN = 20;
@@ -104,14 +106,14 @@ export function Market({board}) {
   const wanted = query.trim().toUpperCase();
   const found = board.rows.filter(r => r.symbol.includes(wanted) || r.name.toUpperCase().includes(wanted));
   const now = VIEWS[view];
-  const {action, market, reason} = board.conclusion;
+  const signals = board.agent.shares?.signals ?? [];
 
   return (
     <div className="page">
       <VStack gap={4}>
         <VStack gap={1}>
-          <Heading level={1} type="display-3">{action}</Heading>
-          <Text as="p" display="block" textWrap="pretty">{market} {reason}</Text>
+          <Heading level={1} type="display-3">Shares</Heading>
+          <Text as="p" display="block" textWrap="pretty">{board.mood}</Text>
         </VStack>
         <VStack gap={1}>
           <Map rows={board.rows} />
@@ -125,8 +127,10 @@ export function Market({board}) {
           <TabList value={view} onChange={setView} size="lg" hasDivider edge="outset">
             {Object.entries(VIEWS).map(([k, v]) => <Tab key={k} value={k} label={v.label} />)}
             <Tab value="sectors" label="Sectors" />
+            <Tab value="signals" label="Signals" />
           </TabList>
-          {view === 'sectors' ? <Sectors sectors={board.sectors} /> : <>
+          {view === 'signals' ? <ShareSignals signals={signals} shares={board.agent.shares} />
+            : view === 'sectors' ? <Sectors sectors={board.sectors} /> : <>
             <div className="phone">
               <SegmentedControl label="Direction" value={side} onChange={setSide} size="lg" layout="fill">
                 <SegmentedControlItem value="1" label={now.titles[0]} />
@@ -141,6 +145,7 @@ export function Market({board}) {
           </>}
         </>}
         <Tested board={board} />
+        <Conclusion board={board} />
       </VStack>
     </div>
   );

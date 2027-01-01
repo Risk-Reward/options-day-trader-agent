@@ -33,6 +33,7 @@ from odta.strategy import nifty_setups as rules
 from odta.strategy import nifty_team as team
 from odta.tools.company_news import get_company_news
 from odta.tools.live_market import get_live_market
+from odta.utils.files import replace_text
 
 logger = logging.getLogger("odta")
 
@@ -584,9 +585,7 @@ class NiftySignals:
             "note": "No NIFTY setup has made reliable money after costs in tests.",
         }
         path = _folder() / "latest.json"
-        partial = path.with_suffix(".part")
-        partial.write_text(json.dumps(self.latest, indent=1), encoding="utf-8")
-        partial.replace(path)
+        replace_text(path, json.dumps(self.latest, indent=1))
         return self.latest
 
     def _update_log(self) -> None:
@@ -638,9 +637,7 @@ class NiftySignals:
             self._filings = await _filings()
         self._heavy = {"time": now.isoformat(timespec="seconds")} | found | {"news": self._filings}
         path = _folder() / "heavyweights.json"
-        partial = path.with_suffix(".part")
-        partial.write_text(json.dumps(self._heavy, indent=1), encoding="utf-8")
-        partial.replace(path)
+        replace_text(path, json.dumps(self._heavy, indent=1))
         line = {k: v for k, v in self._heavy.items() if k not in ("news", "evidence")}
         with open(_folder() / f"{self._day}-heavyweights.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(line) + "\n")

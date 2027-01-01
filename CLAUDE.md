@@ -179,6 +179,14 @@ daily_session (SequentialAgent)
 - `possible_entries.py`, `confidence.py` - Entries that could still come, each with the win rate of its rule's backtest. Only at `LIMIT` (55%) or above and with a profit on average is one marked TAKEABLE (the owner's rule). Change a number only with a new backtest
 - `fake_moves.py` - Marks likely fake breaks of support or resistance (inducement). Information only: tested, no edge. Do not use it for entries
 
+**odta/companions.py**: opens the INDmoney chart and Zone desk beside the agent, each as its own process. It must never raise
+
+**odta/zones/**: Zone desk, an app with its own backend and frontend (`zones.bat`, port 8770, PIN for other devices)
+- `rules.py` - Order blocks, liquidity, traps and the strength score. They failed their test (`docs/strategies/order_blocks.md`), so nothing may buy from them
+- `desk.py` - Keeps 220+ shares up to date. Writes `zones.json` in `~/.odta/signals`, from which the INDmoney chart draws the same order blocks
+- `agent.py` - Reads the agent's files and the chart's `plan.json`, and makes the one final conclusion. It calculates no signal
+- `app/` - React source on Astryx. After a change: `npm install --ignore-scripts && npm run build` there, and commit `web/`, because the laptop has no Node
+
 **odta/prompts/**: System prompts (dynamic instruction functions)
 - Return strings that get injected into agent `instruction` parameter
 - Access session state via closure over `config`

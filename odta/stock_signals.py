@@ -25,6 +25,7 @@ from odta.constants import IST, SATURDAY
 from odta.risk.position_book import BrokerError
 from odta.strategy import nifty_setups as rules
 from odta.strategy import stock_setups as stocks
+from odta.utils.files import replace_text
 
 logger = logging.getLogger("odta")
 
@@ -186,9 +187,7 @@ class StockSignals:
         if not write:
             return self.latest
         path = _folder() / "stocks-latest.json"
-        partial = path.with_suffix(".part")
-        partial.write_text(json.dumps(self.latest, indent=1), encoding="utf-8")
-        partial.replace(path)
+        replace_text(path, json.dumps(self.latest, indent=1))
         return self.latest
 
     # --- running ---

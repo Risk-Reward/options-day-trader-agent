@@ -81,6 +81,14 @@ page. Prices do not need one, so leave the static IP empty.
 On Windows, double-click `start-agent.bat` each morning. It asks for the login if there is none and
 starts the agent. Nothing has to be copied from the website or into `.env`.
 
+It also opens two programs beside the agent, in paper mode with `universe: nifty`. Each runs on its own, so
+the agent goes on if one fails. Switch them off under `companions` in `config.yaml`.
+
+- **The marked INDmoney chart** in Edge (`chart.bat` opens it alone).
+- **Zone desk** (`zones.bat` opens it alone): order blocks, liquidity and traps on NIFTY and every F&O share,
+  with the agent's signals, planned entries, option chain, 7 heaviest stocks and signal log. It is a tab of the
+  chart's window, or http://localhost:8770. The agent's window shows the address and PIN for a phone on the same Wi-Fi.
+
 **Paytm Money** gives live prices with simulated orders. It cannot place real orders.
 
 1. Create an app in the [Paytm Money developer portal](https://developer.paytmmoney.com/). For the redirect address, use your own computer (`http://127.0.0.1:5000/`), because the login token is sent there.

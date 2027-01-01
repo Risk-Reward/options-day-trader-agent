@@ -35,8 +35,11 @@ const levelName = level => level.name === 'previous day'
   ? (level.side > 0 ? 'Yesterday high' : 'Yesterday low')
   : level.touches > 1 ? `Liquidity x${level.touches}` : '';
 
-/** view: what is shown, such as "TCS 15". The zoom is kept while only the prices change. */
-export function Chart({frame, view, hasTime}) {
+const NO_LINES = [];
+
+/** lines: prices of the agent's open signals, each {price, title, color}.
+ * view: what is shown, such as "TCS 15". The zoom is kept while only the prices change. */
+export function Chart({frame, view, hasTime, lines = NO_LINES}) {
   const box = useRef(null), kept = useRef({});
   useEffect(() => {
     const chart = createChart(box.current, {
@@ -61,6 +64,9 @@ export function Chart({frame, view, hasTime}) {
         axisLabelVisible: !!title, axisLabelColor: colors.line, axisLabelTextColor: '#ffffff',
       });
     }
+    for (const line of lines) {
+      series.createPriceLine({...line, lineWidth: 2, lineStyle: 0, axisLabelVisible: true, axisLabelTextColor: colors.ground});
+    }
     createSeriesMarkers(series, frame.traps
       .map(t => ({
         time: t.time, color: colors.mark,
@@ -76,6 +82,6 @@ export function Chart({frame, view, hasTime}) {
       kept.current = {view, range: scale.getVisibleLogicalRange()};
       chart.remove();
     };
-  }, [frame, view, hasTime]);
+  }, [frame, view, hasTime, lines]);
   return <div ref={box} className="chart" role="img" aria-label="Candles with order blocks, liquidity levels and traps" />;
 }

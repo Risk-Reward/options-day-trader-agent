@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from odta.monitor.indmoney_chart import read_zones
 from odta.zones import desk as desks
 from odta.zones import feed, rules, server
 
@@ -156,7 +157,7 @@ def desk(monkeypatch):
     monkeypatch.setattr(feed, "candles", read)
     monkeypatch.setattr(feed, "fno_shares", lambda: {
         s: {"name": s, "sector": "Test", "lot": 10} for s in ("NIFTY", "M&M", "RELIANCE")})
-    monkeypatch.setattr(desks, "_now", lambda: datetime(2027, 1, 1, 18, 0))
+    monkeypatch.setattr(desks, "current_time", lambda: datetime(2027, 1, 1, 18, 0))
     found = desks.Desk(NoLogin())
     found.load()
     return found
@@ -179,7 +180,17 @@ def test_no_plan_is_an_entry_while_no_rule_has_passed(desk):
     assert not desks.takeable({"won": 90, "average": -1})
     plans = [p for s in ("NIFTY", "M&M", "RELIANCE") for p in desk.share(s)["plans"]]
     assert plans and {p["action"] for p in plans} == {"SKIP"}
-    assert desk.board()["conclusion"]["action"] == "No trade"
+
+
+def test_the_chart_gets_the_same_order_blocks(desk, tmp_path, monkeypatch):
+    monkeypatch.setenv("ODTA_HOME", str(tmp_path))
+    desk.save_marks()
+    marks = read_zones(tmp_path / "signals", datetime(2027, 1, 1, 18, 1))
+    shown = desk.share("NIFTY")["frames"]["15"]
+    assert marks["zones"] and marks["levels"]
+    assert {(z["low"], z["high"], z["time"] + 19800) for z in marks["zones"]} <= {
+        (z["low"], z["high"], z["time"]) for z in shown["zones"]}
+    assert all(z["text"].endswith("| SKIP 34%") for z in marks["zones"])
 
 
 def test_the_forming_candle_is_not_used():

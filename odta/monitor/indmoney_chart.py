@@ -4,11 +4,14 @@
 
 Two tabs: 1 day with 5-minute candles, and 5 days with 15-minute candles. Both get support and
 resistance, every possible entry with its confidence (possible_entries.py and confidence.py), and the
-entry, stop-loss and exit of each signal in ~/.odta/signals. It uses INDmoney's public page, so no login or MPIN is needed. It only draws: it never clicks and never orders.
+entry, stop-loss and exit of each signal in ~/.odta/signals. Zone desk (odta/zones) adds its order
+blocks and liquidity through zones.json, and reads the possible entries back from plan.json. If it
+runs, it opens as a third tab. It uses INDmoney's public page, so no login or MPIN is needed. It only draws: it never clicks and never orders.
 Close the window to stop it.
 """
 
 import json
+import socket
 import sys
 import time
 from datetime import datetime, timedelta
@@ -19,6 +22,7 @@ from odta.constants import IST
 from odta.monitor.confidence import TESTED
 from odta.monitor.pair_plan import five_minute_candles
 from odta.monitor.possible_entries import overview
+from odta.utils.files import read_json, replace_text
 
 URL = "https://www.indmoney.com/indices/nifty-50/technicalchart"
 VIEWS = (("5", 1), ("15", 5))  # candle minutes, days shown
@@ -33,6 +37,9 @@ NO_PLAN = {
     "pairs": [], "lines": [],
     "note": "Possible entries need a chart on 5 minutes with all candles of today",
 }
+PLAN_FILE, ZONES_FILE = "plan.json", "zones.json"
+ZONES_KEPT = timedelta(minutes=5)
+ZONE_DESK = ("127.0.0.1", 8770)
 SCRIPT = Path(__file__).with_name("indmoney_chart.js")
 
 
@@ -69,6 +76,36 @@ def read_signals(folder: Path, now: datetime) -> tuple[str, dict, list[dict]]:
     return status, agent, events
 
 
+def read_zones(folder: Path, now: datetime) -> dict:
+    """NIFTY's order blocks and liquidity from Zone desk, if it is running."""
+    found = read_json(folder / ZONES_FILE)
+    try:
+        if now - datetime.fromisoformat(found["checked_at"]) <= ZONES_KEPT:
+            return {"zones": found["zones"], "levels": found["levels"], "status": ""}
+    except (KeyError, TypeError, ValueError):
+        pass
+    return {"zones": [], "levels": [], "status": "Zone desk is not running, so no order blocks"}
+
+
+def save_plan(folder: Path, plan: dict | None, now: datetime) -> None:
+    """The possible entries for Zone desk. It must never stop the chart."""
+    if not plan:
+        return
+    try:
+        replace_text(folder / PLAN_FILE, json.dumps(
+            {"checked_at": now.isoformat(timespec="seconds"), **plan}))
+    except OSError as e:
+        print(f"{now:%H:%M:%S} Zone desk did not get the possible entries: {e}", flush=True)
+
+
+def zone_desk_is_open() -> bool:
+    try:
+        with socket.create_connection(ZONE_DESK, timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
 class Overview:
     """One set of trades and possible entries for all tabs, from the tab with the most candles.
 
@@ -98,11 +135,13 @@ class Overview:
 def mark(
     page, view: tuple[str, int], folder: Path, planned: dict | None = None, settle: int = 2000
 ) -> dict:
-    status, agent, events = read_signals(folder, datetime.now(IST).replace(tzinfo=None))
+    now = datetime.now(IST).replace(tzinfo=None)
+    status, agent, events = read_signals(folder, now)
     resolution, days = view
     return page.evaluate(SCRIPT.read_text(encoding="utf-8"), {
         "resolution": resolution, "view": days, "status": status, "agent": agent, "events": events,
         "plan": planned or NO_PLAN, "tags": TAGS,
+        "blocks": read_zones(folder, now),
         "settle": settle,
     })
 
@@ -130,7 +169,7 @@ def main() -> None:
         for page in pages:
             page.goto(URL, wait_until="domcontentloaded", timeout=60_000)
         pages[0].bring_to_front()
-        shown, plan = {}, Overview()
+        shown, plan, desk = {}, Overview(), None
 
         def draw() -> list[dict | None]:
             found = []
@@ -143,7 +182,8 @@ def main() -> None:
                     result = {"waiting": str(e).splitlines()[0]}
                 found.append(result.get("candles"))
                 line = result.get("waiting") or (
-                    f"{result['resolution']} minutes, last candle {result['last']}, {result['price']}"
+                    f"{result['resolution']} minutes, last candle {result['last']}, {result['price']}, "
+                    f"{result['blocks']} order blocks"
                 )
                 if shown.get(number) != line:
                     print(f"{datetime.now(IST):%H:%M:%S} Tab {number}: {line}", flush=True)
@@ -155,6 +195,14 @@ def main() -> None:
             if plan.update(found, read_signals(folder, now)[2], now):
                 print(f"{now:%H:%M:%S} {json.dumps(plan.now)}", flush=True)  # to read it back later
                 draw()
+            save_plan(folder, plan.now, now)
+            if desk is None and zone_desk_is_open():
+                desk = browser.new_page()  # once: a tab that the person closes stays closed
+                try:
+                    desk.goto(f"http://localhost:{ZONE_DESK[1]}", wait_until="domcontentloaded")
+                    pages[0].bring_to_front()
+                except Error as e:
+                    print(f"{now:%H:%M:%S} Zone desk did not open: {str(e).splitlines()[0]}", flush=True)
             time.sleep(CHECK_SECONDS)
     print("The chart window was closed.")
 

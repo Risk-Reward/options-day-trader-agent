@@ -30,6 +30,7 @@ NIFTY = "NIFTY"
 CHART = "https://query1.finance.yahoo.com/v8/finance/"
 AT_ONCE = 6
 SPARK_SYMBOLS = 20  # the most that Yahoo allows in one call
+CALL_GAP_SECONDS = 1  # between two INDmoney calls
 COLUMNS = ["open", "high", "low", "close", "volume"]
 OPEN, CLOSE = 9 * 60 + 15, 15 * 60 + 30
 
@@ -178,7 +179,7 @@ class LiveQuotes:
             return {}
 
     async def _read(self, token: str, symbols) -> dict[str, dict]:
-        from odta.broker.indmoney.api import DataClient
+        from odta.broker.indmoney.api import QUOTES_PER_CALL, DataClient
         from odta.broker.indmoney.instruments import load_master
 
         today = datetime.now(IST).date()
@@ -192,9 +193,12 @@ class LiveQuotes:
         futures = {s: self._master.futures(s) for s in symbols}
         client = DataClient(token)
         try:
-            quotes = await client.quotes(
-                [*shares.values(), *(f for group in futures.values() for f in group)]
-            )
+            wanted = [*shares.values(), *(f for group in futures.values() for f in group)]
+            quotes = {}
+            for start in range(0, len(wanted), QUOTES_PER_CALL):
+                if start:  # the agent shares the limit of five calls a second, and comes first
+                    await asyncio.sleep(CALL_GAP_SECONDS)
+                quotes |= await client.quotes(wanted[start:start + QUOTES_PER_CALL])
         finally:
             await client.close()
         return {s: q for s in symbols if (q := _live(shares.get(s), futures[s], quotes))}

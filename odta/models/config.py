@@ -64,6 +64,13 @@ class MonitorConfig(BaseModel):
     watchlist: bool = False  # also chart the stocks on the day's watchlist
 
 
+class CompanionsConfig(BaseModel):
+    """What main.py opens beside the agent, in paper mode with universe: nifty only."""
+
+    chart: bool = True  # INDmoney's Nifty chart in Edge with the agent's marks
+    zone_desk: bool = True  # the app with order blocks and all signals, also for the phone
+
+
 class AppConfig(BaseModel):
     llm: LLMConfig
     database: DatabaseConfig = DatabaseConfig()
@@ -75,6 +82,7 @@ class AppConfig(BaseModel):
     universe: Literal["stocks", "nifty"] = "stocks"
     nifty: NiftyConfig = NiftyConfig()
     stock_signals: StockSignalsConfig = StockSignalsConfig()
+    companions: CompanionsConfig = CompanionsConfig()
     mode: str = "paper"
 
     @model_validator(mode="after")

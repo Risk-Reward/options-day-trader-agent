@@ -1,5 +1,5 @@
 // Runs inside INDmoney's public Nifty chart page. Draws only: it never clicks and never touches orders.
-// Called again and again with {resolution, view, status, agent, events, plan, settle}. Returns a status, or {waiting: reason}.
+// Called again and again with {resolution, view, status, agent, events, plan, blocks, settle}. Returns a status, or {waiting: reason}.
 async (input) => {
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const frame = document.querySelector('iframe[id^=tradingview]');
@@ -34,7 +34,7 @@ async (input) => {
   let s = window.__odta;
   if (s && chart.resolution() !== s.resolution) saved(s.resolution = chart.resolution());
   if (!s || s.day !== today) {
-    for (const item of Object.values(s ? s.drawn : {})) try { chart.removeEntity(item.id); } catch (e) {}
+    for (const item of s ? [...Object.values(s.drawn), ...Object.values(s.boxes || {})] : []) try { chart.removeEntity(item.id); } catch (e) {}
     await wait(input.settle);
     await show('1D');
     const closed = (await candles()).filter(c => day(c.t) < today);
@@ -121,9 +121,17 @@ async (input) => {
     const key = 'level ' + level.price.toFixed(2);
     (wanted[key] ||= {price: level.price, names: []}).names.push(level.name);
   }
+  // Liquidity from Zone desk. Close to a level that is drawn already, it only adds its name there.
+  const perSide = input.view === 1 ? 1 : 2, blocks = input.blocks ?? {zones: [], levels: [], status: ''};
+  const nearest = items => [1, -1].flatMap(side => items.filter(i => i.side === side).slice(0, perSide));
+  for (const level of nearest(blocks.levels)) {
+    const old = Object.values(wanted).find(line => Math.abs(line.price - level.price) < level.price * 0.0003);
+    if (old) old.names.push(level.text);
+    else wanted['liquidity ' + level.price.toFixed(2)] = {price: level.price, names: [level.text], thin: true};
+  }
   for (const line of Object.values(wanted)) {
     const above = line.price >= price;
-    Object.assign(line, {kind: 'line', color: above ? '#9c27b0' : '#2962ff', dashed: true,
+    Object.assign(line, {kind: 'line', color: above ? '#9c27b0' : '#2962ff', dashed: true, width: line.thin ? 1 : undefined,
                          align: 'right', text: (above ? 'Resistance: ' : 'Support: ') + line.names.join(', ')});
   }
   // Possible entries (possible_entries.py) are dotted, and triggered ones solid. Each has its confidence.
@@ -218,6 +226,30 @@ async (input) => {
     } catch (e) { return {waiting: 'The chart is loading, marks follow'}; }
   }
 
+  // Order blocks come last and on their own: if the page refuses a box, all other marks are there.
+  const boxes = {}, start = rows[0].t;
+  for (const z of nearest(blocks.zones)) {
+    boxes[`zone ${z.side} ${z.time} ${z.low} ${z.high}`] = {...z, from: Math.max(z.time, start)};
+  }
+  s.boxes ||= {};
+  let refused = '';
+  for (const [key, item] of Object.entries(s.boxes)) {
+    if (boxes[key] && boxes[key].text === item.text && boxes[key].from === item.from && present.has(item.id)) continue;
+    try { if (present.has(item.id)) chart.removeEntity(item.id); } catch (e) {}
+    delete s.boxes[key];
+  }
+  for (const [key, z] of Object.entries(boxes)) {
+    if (s.boxes[key]) continue;
+    const color = z.side > 0 ? '#2962ff' : '#9c27b0';  // as the support and resistance lines
+    try {
+      const id = await chart.createMultipointShape([{time: z.from, price: z.high}, {time: lastCandle.t, price: z.low}], {
+        shape: 'rectangle', text: z.text, lock: true, disableSave: true, disableUndo: true, zOrder: 'bottom', overrides: {
+          color, backgroundColor: color, fillBackground: true, transparency: 88, linewidth: 1, extendRight: true,
+          showLabel: true, textColor: color, fontSize: 11, horzLabelsAlign: 'left', vertLabelsAlign: 'middle'}});
+      s.boxes[key] = {id, text: z.text, from: z.from};
+    } catch (e) { refused = 'Order blocks could not be drawn'; }
+  }
+
   let box = document.getElementById('odta-status');
   if (!box) {
     box = document.createElement('div');
@@ -238,8 +270,9 @@ async (input) => {
     setInterval(follow, 300);
   }
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
-  box.textContent = `PAPER ONLY. ${plan.note}. | % = trades won in tests, not a promise. | Candle ${candle} | ${input.status}`;
+  box.textContent = `PAPER ONLY. ${plan.note}. | % = trades won in tests, not a promise. | Candle ${candle} | ${refused || blocks.status ? (refused || blocks.status) + '. ' : ''}${input.status}`;
   const source = {1: 60, 5: 300}[chart.resolution()];
   return {last: candle, price, resolution: chart.resolution(), candles: source && {size: source, as_of: s.refreshed, today, windows: s.windows,
-          rows: rows.slice(-1500).map(r => [r.t, r.o, r.h, r.l, r.c])}, drawn: Object.values(s.drawn).map(d => d.text)};
+          rows: rows.slice(-1500).map(r => [r.t, r.o, r.h, r.l, r.c])}, blocks: refused || Object.keys(s.boxes).length,
+          drawn: [...Object.values(s.drawn), ...Object.values(s.boxes)].map(d => d.text)};
 }

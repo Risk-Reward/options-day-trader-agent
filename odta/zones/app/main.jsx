@@ -9,12 +9,14 @@ import {Button} from '@astryxdesign/core/Button';
 import {Heading} from '@astryxdesign/core/Heading';
 import {HStack} from '@astryxdesign/core/HStack';
 import {Link} from '@astryxdesign/core/Link';
+import {Tab, TabList} from '@astryxdesign/core/TabList';
 import {Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
 import {Theme} from '@astryxdesign/core/theme';
 import {TopNav} from '@astryxdesign/core/TopNav';
 import {VStack} from '@astryxdesign/core/VStack';
 import {Market} from './Market.jsx';
+import {Nifty} from './Nifty.jsx';
 import {Share} from './Share.jsx';
 import {number, percent, plain, tone} from './format.js';
 import {theme} from './theme.js';
@@ -36,7 +38,8 @@ async function readShare(board, name) {
   return (await read(`data/shares-${board.files[name]}.json`))[name];
 }
 
-const nameInLink = () => decodeURIComponent(location.hash.slice(1));
+// No name is the NIFTY page, and "shares" the list of shares
+const nameInLink = () => decodeURIComponent(location.hash.slice(1)) || 'NIFTY';
 const isListed = (board, name) => board?.ready
   && (name === 'NIFTY' || board.rows.some(r => plain(r.symbol) === name));
 
@@ -144,7 +147,16 @@ function App() {
       }
     >
       {!board?.ready ? <div className="page"><Text>{problem || board?.message || 'Opening'}</Text></div>
-        : share ? <Share key={share.name} data={share.data} board={board} /> : <Market board={board} />}
+        : <>
+          <div className="page places">
+            <TabList value={share?.name === 'NIFTY' ? 'NIFTY' : 'shares'} onChange={place => { location.hash = place; }} size="lg" layout="fill">
+              <Tab value="NIFTY" label="Nifty" />
+              <Tab value="shares" label="Shares" />
+            </TabList>
+          </div>
+          {share?.name === 'NIFTY' ? <Nifty data={share.data} board={board} />
+            : share ? <Share key={share.name} data={share.data} board={board} /> : <Market board={board} />}
+        </>}
     </AppShell>
   );
 }

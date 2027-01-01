@@ -290,3 +290,18 @@ def test_marks_stay_while_the_chart_has_only_some_candles(run, page):
     assert [("waiting" in run(ENTER)) for _ in range(3)] == [True, True, False]
     page.evaluate("window.loaded = 0")
     assert "waiting" not in run(ENTER)
+
+
+@pytest.mark.parametrize("name", ["exportData", "createShape"])
+def test_chart_between_two_loads_is_no_error(run, page, name):
+    run()
+    before = texts(page)
+    page.evaluate("""name => { const c = document.querySelector('iframe').contentWindow.tradingViewApi.activeChart();
+        window.kept = c[name]; c[name] = async () => { throw new Error('time scale points range is null'); } }""", name)
+    assert "waiting" in run(ENTER)
+    assert set(before) <= set(texts(page))
+    page.evaluate("name => { document.querySelector('iframe').contentWindow.tradingViewApi.activeChart()[name] = kept }", name)
+    for _ in range(2):
+        result = run(ENTER)
+    assert "waiting" not in result
+    assert "SKIP 45%, avg Rs +300 | Paper: entry" in texts(page)

@@ -11,7 +11,10 @@ async (input) => {
   const day = seconds => ist(seconds).slice(0, 10), clock = seconds => ist(seconds).slice(11, 16);
   const now = Date.now() / 1000, today = day(now);
   const candles = async () => {
-    const data = await chart.exportData({includeTime: true, includeSeries: true, includedStudies: []});
+    let data;
+    try {
+      data = await chart.exportData({includeTime: true, includeSeries: true, includedStudies: []});
+    } catch (e) { return []; }  // "time scale points range is null": the chart is between two loads
     return data.data.map(r => Array.from(r)).map(r => ({t: r[0], o: r[1], h: r[2], l: r[3], c: r[4]}));
   };
   const show = async resolution => {
@@ -54,7 +57,9 @@ async (input) => {
     await show(s.resolution);
     s.resolution = chart.resolution();
     try { api.applyOverrides({'paneProperties.topMargin': 15, 'paneProperties.bottomMargin': 10}); } catch (e) {}
-    const rows = await candles(), days = [...new Set(rows.map(r => day(r.t)))];
+    const rows = await candles();
+    if (!rows.length) return {waiting: 'The chart is loading its candles'};
+    const days = [...new Set(rows.map(r => day(r.t)))];
     const shown = rows.filter(r => r.t >= rows[0].t && day(r.t) >= days[Math.max(0, days.length - input.view)]);
     const from = shown.length < 75 ? rows[Math.max(0, rows.length - 75)].t : shown[0].t;
     try { await chart.setVisibleRange({from, to: rows[rows.length - 1].t}, {percentRightMargin: 15}); } catch (e) {}
@@ -79,8 +84,9 @@ async (input) => {
   if (['1', '3', '5', '15', '30', '60'].includes(chart.resolution())) {
     for (let i = 0; i < 3 && !whole(rows); i++) { await wait(input.settle); rows = await candles(); }
     s.partial = whole(rows) ? 0 : (s.partial || 0) + 1;
-    if (!rows.length || (s.partial && s.partial <= 3)) return {waiting: 'The chart is loading its candles'};
+    if (s.partial && s.partial <= 3) return {waiting: 'The chart is loading its candles'};
   }
+  if (!rows.length) return {waiting: 'The chart is loading its candles'};
   const lastCandle = rows[rows.length - 1], price = lastCandle.c;
   const mine = rows.filter(r => day(r.t) === today);
   const levels = [...s.levels];
@@ -200,14 +206,16 @@ async (input) => {
   }
   for (const [key, w] of Object.entries(wanted)) {
     if (s.drawn[key]) continue;
-    const base = {text: w.text, lock: true, disableSave: true, disableUndo: true};
-    const id = w.kind === 'line'
-      ? await chart.createShape({time: lastCandle.t, price: w.price}, {...base, shape: 'horizontal_line', overrides: {
-          linecolor: w.color, textcolor: w.color, linewidth: w.width ?? 2, linestyle: w.style ?? (w.dashed ? 2 : 0), showLabel: true,
-          horzLabelsAlign: w.align, vertLabelsAlign: w.vertical, fontsize: 12}})
-      : await chart.createShape({time: w.time, price: w.price}, {...base, shape: w.kind, overrides: {
-          color: w.color, arrowColor: w.color, fontsize: 13}});
-    s.drawn[key] = {id, text: w.text, align: w.align, vertical: w.vertical};
+    try {
+      const base = {text: w.text, lock: true, disableSave: true, disableUndo: true};
+      const id = w.kind === 'line'
+        ? await chart.createShape({time: lastCandle.t, price: w.price}, {...base, shape: 'horizontal_line', overrides: {
+            linecolor: w.color, textcolor: w.color, linewidth: w.width ?? 2, linestyle: w.style ?? (w.dashed ? 2 : 0), showLabel: true,
+            horzLabelsAlign: w.align, vertLabelsAlign: w.vertical, fontsize: 12}})
+        : await chart.createShape({time: w.time, price: w.price}, {...base, shape: w.kind, overrides: {
+            color: w.color, arrowColor: w.color, fontsize: 13}});
+      s.drawn[key] = {id, text: w.text, align: w.align, vertical: w.vertical};
+    } catch (e) { return {waiting: 'The chart is loading, marks follow'}; }
   }
 
   let box = document.getElementById('odta-status');

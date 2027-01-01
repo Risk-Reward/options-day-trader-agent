@@ -21,5 +21,5 @@ Otherwise the stop is where 1 lot loses the loss budget: Rs 5,000 is 77 premium 
 stop is not a guarantee. Price can jump past it: in tests, 7% of `indicator_stack` trades lost more
 than Rs 5,000 after costs, and the worst lost Rs 7,868.
 
-The Rs 2,000 and Rs 500 limits are derived for this agent, not tested. The result counts every signal as
-bought, so it can be stricter than the paper account. The risk manager checks each order again.
+The Rs 2,000 and Rs 500 limits are derived for this agent, not tested. The result counts every signal
+that may be bought (55% confidence or more, with a profit in its test) as bought, so it can be stricter than the paper account. The risk manager checks each order again.

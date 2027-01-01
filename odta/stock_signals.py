@@ -174,7 +174,7 @@ class StockSignals:
             "checked_at": now.isoformat(timespec="seconds"),
             "conclusion": problem or (
                 f"ENTER: {names}" if entries else
-                f"NO TRADE: no rule wins more than {stocks.LIMIT}% after costs with a profit. "
+                f"NO TRADE: no rule wins {stocks.LIMIT}% or more after costs with a profit. "
                 f"The best is {best.name} with {best.won:g}%"
             ),
             "signals": signals,

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -11,6 +12,7 @@ from google.adk.skills import load_skill_from_dir
 from odta.agents.trader import NIFTY_SKILLS
 from odta.constants import StateKeys
 from odta.models.config import AppConfig, GuardrailsConfig
+from odta.monitor import confidence
 from odta.nifty_signals import NiftySignals
 from odta.risk.callbacks import RiskManager
 from odta.risk.instruments import lot_size_of, underlying_of
@@ -25,6 +27,7 @@ from tests.trading_helpers import CE, order
 
 TODAY = datetime(2026, 2, 12)
 NIFTY_CE = "NIFTY17FEB2624000CE"
+REAL_RATES = dict(confidence.TESTED)
 
 
 def minutes(day, prices) -> list:
@@ -107,6 +110,14 @@ def folder(tmp_path, monkeypatch):
     return tmp_path / "home" / "signals"
 
 
+@pytest.fixture(autouse=True)
+def rules_that_pass(monkeypatch):
+    """The real win rates allow no trade, so these tests use rules that do."""
+    for rule in rules.EVIDENCE:
+        passing = replace(confidence.TESTED[rule], won=confidence.LIMIT, average=100)
+        monkeypatch.setitem(confidence.TESTED, rule, passing)
+
+
 def events(folder):
     path = folder / "2026-02-12.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
@@ -144,6 +155,23 @@ def test_enter_then_exit_at_the_target(folder, set_clock):
     assert (last["event"], last["exit_reason"], last["exit_premium"]) == ("EXIT", "target", 180)
     assert last["id"] == signal["id"]
     assert json.loads((folder / "latest.json").read_text())["checked_at"] == "2026-02-12T10:17:00"
+
+
+def test_a_signal_below_the_limit_is_recorded_and_never_bought(folder, set_clock, monkeypatch):
+    monkeypatch.setitem(confidence.TESTED, rules.PIVOT, REAL_RATES[rules.PIVOT])
+    prices = dip_and_recovery()[:31]
+    broker, clock = Broker(prices), set_clock(9, 46)
+    signals = NiftySignals(broker.call)
+    state = asyncio.run(signals.check())
+    assert (state["action"], state["open_signals"], signals.entries()) == ("NO_TRADE", [], [])
+    assert "SKIP 36%" in state["reason"] and "55% or more" in state["reason"]
+    assert state["agents"]["risk"]["loss_budget"] == 5000  # it uses none of the budget
+
+    clock.current += timedelta(minutes=31)
+    broker.today = minutes(TODAY, prices + [24200] * 31)
+    asyncio.run(signals.check())
+    pivot = [e for e in events(folder) if e["setup"] == rules.PIVOT]
+    assert [(e["event"], e["tradable"]) for e in pivot] == [("ENTER", False), ("EXIT", False)]
 
 
 def test_stop_loss_and_time_exits(folder, set_clock):
@@ -337,7 +365,8 @@ def test_risk_vetoes():
     assert team.contract_problem({"expiry": "2026-02-12"}, 100, TODAY.date()) is None
 
 
-def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock):
+def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock, monkeypatch):
+    monkeypatch.setitem(confidence.TESTED, rules.PIVOT, REAL_RATES[rules.PIVOT])
     prices = [*dip_below(23900, 8)]
     broker = Broker(prices)
     clock = set_clock(10, 30)

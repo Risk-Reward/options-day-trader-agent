@@ -179,8 +179,8 @@ def overview(days: dict[str, np.ndarray], today: str, windows: list, events: lis
     )
     good = sum(line["role"] == "entry" and confidence.of(line["rule"]).takeable for line in lines)
     what = (
-        f"{good} possible entry above {confidence.LIMIT}%" if good
-        else f"No possible entry is above {confidence.LIMIT}%, so no trade"
+        f"{good} possible entry at {confidence.LIMIT}% or above" if good
+        else f"No possible entry is at {confidence.LIMIT}% or above, so no trade"
     )
     return {
         "pairs": planned["pairs"], "lines": _labels(lines),

@@ -218,12 +218,12 @@ def lines_of(page):
 
 def test_possible_entries_are_thin_and_dotted_and_takeable_ones_thick(run, page):
     good = LINE | {"price": 25030.0, "takeable": True, "text": "TAKEABLE 80%, avg Rs +90 | X CE entry: now"}
-    run(planned={"note": "1 possible entry above 75%", "pairs": [], "lines": [LINE, good]})
+    run(planned={"note": "1 possible entry at 55% or above", "pairs": [], "lines": [LINE, good]})
     drawn = lines_of(page)
     skip, take = drawn[LINE["text"]], drawn[good["text"]]
     assert (skip["linestyle"], skip["linewidth"]) == (1, 1)
     assert take["linewidth"] == 4
-    assert "1 possible entry above 75%" in page.inner_text("#odta-status")
+    assert "1 possible entry at 55% or above" in page.inner_text("#odta-status")
 
 
 def test_lines_at_one_price_share_it(run, page):

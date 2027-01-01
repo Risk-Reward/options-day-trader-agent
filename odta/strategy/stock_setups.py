@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from odta.monitor.confidence import LIMIT
 from odta.strategy import nifty_setups as rules
 
 # From 30 September 2026, when BSE replaced Wipro
@@ -27,7 +28,6 @@ SCALE_TO = 25_000
 HISTORY_SESSIONS = 12  # complete earlier sessions that the rules need
 STACK_SESSIONS = 8  # supertrend depends on its start. After a few days that no longer matters
 RANGE_DAYS = 14
-LIMIT = 75  # percent. Pritam's rule of 1 January 2027: only signals above it are entries
 PRICES = ["open", "high", "low", "close"]
 
 
@@ -42,7 +42,7 @@ class Evidence:
 
     @property
     def takeable(self) -> bool:
-        return self.won > LIMIT and self.average > 0
+        return self.won >= LIMIT and self.average > 0
 
 
 # NIFTY 50 shares, 26 October to 31 December 2026

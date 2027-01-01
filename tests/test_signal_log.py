@@ -1,4 +1,4 @@
-"""The dated log of signals above 55%, and the market of each day."""
+"""The dated log of signals at 55% or above, and the market of each day."""
 
 import asyncio
 import csv
@@ -72,10 +72,11 @@ def day(folder, set_clock, monkeypatch):  # noqa: F811
     return run
 
 
-def test_a_signal_above_55_has_its_market_and_exit(day, folder):  # noqa: F811
-    day(56)
+def test_a_signal_at_55_has_its_market_and_exit(day, folder):  # noqa: F811
+    day(55)
     row, = table(folder, signal_log.SIGNALS)
-    assert (row["Date"], row["Time (IST)"], row["Confidence %"]) == ("2026-02-12", "09:46:00", "56")
+    assert (row["Date"], row["Time (IST)"], row["Confidence %"]) == ("2026-02-12", "09:46:00", "55")
+    assert row["Action"] == "SKIP"  # this rule loses Rs 38 on average
     assert (row["Rule"], row["Side"]) == (rules.PIVOT, "CALL")
     assert float(row["Nifty"]) < 23970  # at the entry, not the 24,200 of the exit
     assert float(row["Support"]) < float(row["Nifty"]) < float(row["Resistance"])
@@ -88,12 +89,12 @@ def test_a_signal_above_55_has_its_market_and_exit(day, folder):  # noqa: F811
     assert row["Result for 1 lot before costs (Rs)"] == str(80 * 65)
 
 
-@pytest.mark.parametrize("won", [55, 36])
+@pytest.mark.parametrize("won", [54, 36])
 def test_a_day_without_such_a_signal_still_has_its_market(day, folder, won):  # noqa: F811
     day(won)
     assert table(folder, signal_log.SIGNALS) == []
     row, = table(folder, signal_log.DAYS)
-    assert (row["Signals above 55%"], row["Highest confidence %"]) == ("0", str(won))
+    assert (row["Signals at 55% or above"], row["Highest confidence %"]) == ("0", str(won))
     assert (row["Nifty high"], row["India VIX"]) == ("24001.0", "13.4")
     assert row["10-day trend"] and row["Support"] and row["Option chain and OI"]
 
@@ -151,4 +152,4 @@ def test_the_market_is_read_beside_the_checks(folder, set_clock, monkeypatch):  
         task.cancel()
 
     asyncio.run(scenario())
-    assert signals.latest["action"] == "ENTER"
+    assert "Shown only" in signals.latest["reason"]

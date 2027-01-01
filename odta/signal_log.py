@@ -1,7 +1,7 @@
-"""The dated log of NIFTY signals above 55% confidence, with the market at that moment.
+"""The dated log of NIFTY signals of 55% confidence or more, with the market at that moment.
 
 Two tables in ~/.odta/signals, both open in Excel:
-- signal-log.csv: one row per signal above LOG_ABOVE, with its exit
+- signal-log.csv: one row per signal at confidence.LIMIT or above, with its exit
 - market-log.csv: one row per day, also for a day without such a signal
 
 They are rebuilt from the signal files and YYYY-MM-DD-market.json, so an edit in them is lost, and a
@@ -23,7 +23,6 @@ from odta.monitor import confidence
 
 logger = logging.getLogger("odta")
 
-LOG_ABOVE = 55  # percent. Pritam's rule of 1 January 2027. Entries still need confidence.LIMIT
 SIGNALS, DAYS = "signal-log.csv", "market-log.csv"
 DAY_FILE = re.compile(r"(\d{4}-\d\d-\d\d)(-market\.json|\.jsonl)")
 SIDES = {"CE": "CALL", "PE": "PUT"}
@@ -80,12 +79,12 @@ def write(folder: Path) -> None:
     for day in days:
         signals = _signals(folder / f"{day}.jsonl")
         rated = [(s, won) for s in signals if (won := _confidence(s)) is not None]
-        high = [(s, won) for s, won in rated if won > LOG_ABOVE]
+        high = [(s, won) for s, won in rated if won >= confidence.LIMIT]
         signal_rows += [_signal_row(day, s, won) for s, won in high]
         day_rows.append({"date": day} | _day_market(folder / f"{day}-market.json") | {
             "signals": len(signals),
             "highest_confidence": max((won for _, won in rated), default=None),
-            f"signals_above_{LOG_ABOVE}": len(high),
+            "signals_logged": len(high),
         })
     # One table that Excel holds open must not stop the other
     problems = []
@@ -108,7 +107,7 @@ OI_COLUMNS = {
     "largest_call_strike": f"Largest call OI strike, {NEAR}",
 }
 SIGNAL_COLUMNS = {
-    "date": "Date", "time": "Time (IST)", "confidence": "Confidence %", "setup": "Rule",
+    "date": "Date", "time": "Time (IST)", "confidence": "Confidence %", "action": "Action", "setup": "Rule",
     "side": "Side", "option_symbol": "Option", "expiry": "Expiry", "quantity": "Lot size",
     "entry_premium": "Entry premium", "stop_premium": "Stop-loss premium",
     "index_stop": "Nifty stop", "index_target": "Nifty target", "exit_rule": "Exit rule",
@@ -128,7 +127,7 @@ DAY_COLUMNS = {
     "stocks_down": "Stocks down", "chain_time": "Option chain at",
     **OI_COLUMNS, "chain": "Option chain and OI",
     "signals": "Signals", "highest_confidence": "Highest confidence %",
-    f"signals_above_{LOG_ABOVE}": f"Signals above {LOG_ABOVE}%",
+    "signals_logged": f"Signals at {confidence.LIMIT}% or above",
 }
 
 
@@ -142,6 +141,8 @@ def _confidence(signal: dict) -> int | None:
 def _signal_row(day: str, signal: dict, won: int) -> dict:
     row = signal.get("market", {}) | signal | {
         "date": day, "time": signal["time"][11:19], "confidence": won,
+        # A rule can win often and still lose money. Then it is logged and not bought
+        "action": "TAKE" if signal.get("tradable", True) else "SKIP",
         "side": SIDES.get(signal.get("side"), signal.get("side")),
     }
     if signal.get("exit_premium") is not None:

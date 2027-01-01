@@ -12,7 +12,7 @@ from odta.strategy import nifty_setups as rules
 from odta.strategy.nifty_team import PAIR
 
 PLAN = "pair_all"
-LIMIT = 75  # percent. Pritam's rule of 1 January 2027: only entries above it may be taken
+LIMIT = 55  # percent. Pritam's rule of 1 January 2027: a trade needs this confidence or more
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class Confidence:
 
     @property
     def takeable(self) -> bool:
-        return self.won is not None and self.won > LIMIT and self.average > 0
+        return self.won is not None and self.won >= LIMIT and self.average > 0
 
     @property
     def percent(self) -> str:

@@ -98,10 +98,19 @@ class NiftySignals:
     def _open(self) -> list[dict]:
         return [s for s in self._signals if "exit_reason" not in s and s.get("tradable", True)]
 
+    def _skipped(self) -> str:
+        """The running signals that are not bought because of their confidence."""
+        return ", ".join(
+            f"{s['setup']} {s['option_symbol']} ({confidence.of(s['setup']).percent})"
+            for s in self._signals
+            if "exit_reason" not in s and not s.get("tradable", True) and s["setup"] != team.PAIR
+        )
+
     async def get_nifty_signal(self) -> dict:
         """Get the current NIFTY signal, calculated by fixed rules: ENTER, HOLD or NO_TRADE.
 
-        open_signals has the option to buy, its stop-loss, target and exit rule. closed_today
+        open_signals has the option to buy, its stop-loss, target and exit rule. A signal below
+        the confidence limit is only named in reason, and is not to be bought. closed_today
         says which signals are over. The system sells those options by itself.
         """
         try:
@@ -230,6 +239,10 @@ class NiftySignals:
             action, reason = "ENTER", "; ".join(f"{s['setup']}: buy {s['option_symbol']}" for s in fresh)
         elif still_open:
             action, reason = "HOLD", "No new entry. Hold until the exit rule or the stop-loss"
+        elif skipped := self._skipped():
+            action, reason = "NO_TRADE", (
+                f"Shown only: {skipped}. A trade needs {confidence.LIMIT}% or more and a profit in the test"
+            )
         else:
             action, reason = "NO_TRADE", "No setup gives a signal now"
         return self._publish(now, action, reason, levels, setups, chain["expiry"])
@@ -348,7 +361,8 @@ class NiftySignals:
         self._announce(now, trigger, contract, chain, levels, signal_id, entry, {
             "stop_premium": round(stop, 2),
             "loss_at_stop": round((entry - stop) * quantity),
-            "tradable": True,
+            # The owner's rule. A signal below it is recorded to its exit, and never bought
+            "tradable": confidence.of(trigger.setup).takeable,
             "evidence": rules.EVIDENCE[trigger.setup],
         })
         return ""
@@ -545,7 +559,7 @@ class NiftySignals:
         if signal["event"] == "ENTER":
             text += f", option chain: {signal['chain_check']}"
         if not signal.get("tradable", True):
-            text += " (shown only: this rule lost money in tests)"
+            text += f" (shown only, not bought: {confidence.of(signal['setup']).percent})"
         logger.info("PAPER SIGNAL. %s", text)
         print(f"\n*** PAPER SIGNAL *** {text}\n")
 

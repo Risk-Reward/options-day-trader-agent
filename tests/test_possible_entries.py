@@ -35,8 +35,8 @@ def test_no_rule_reaches_the_limit_and_the_numbers_match_the_tests():
             tested[k] for k in ("trades", "average", "low", "high"))
 
 
-@pytest.mark.parametrize("won, average, takeable", [(75, 500, False), (80, 500, True), (80, -5, False)])
-def test_takeable_needs_more_than_75_percent_and_a_profit(won, average, takeable):
+@pytest.mark.parametrize("won, average, takeable", [(54, 500, False), (55, 500, True), (80, -5, False)])
+def test_takeable_needs_55_percent_and_a_profit(won, average, takeable):
     assert Confidence("X", won, 100, average, 0, 0).takeable is takeable
 
 
@@ -79,10 +79,10 @@ def test_overview_counts_entries_above_the_limit(market, monkeypatch):
     days = {d: np.column_stack([rules.minute_of(f.index), f.to_numpy()]).astype(float)
             for d, f in zip(DAYS, market)}
     windows = [(24000.0, 26000.0)]
-    assert "No possible entry is above 75%" in possible_entries.overview(days, DAYS[3], windows, [])["note"]
+    assert "No possible entry is at 55% or above" in possible_entries.overview(days, DAYS[3], windows, [])["note"]
     monkeypatch.setitem(confidence.TESTED, rules.STACK, Confidence("STACK", 80, 99, 10, 1, 20))
     result = possible_entries.overview(days, DAYS[3], windows, [])
-    assert "possible entry above 75%" in result["note"]
+    assert "possible entry at 55% or above" in result["note"]
     assert any(x["takeable"] and x["text"].startswith("TAKEABLE 80%") for x in result["lines"])
     assert possible_entries.overview({DAYS[3]: days[DAYS[3]]}, DAYS[3], windows, []) is None
 

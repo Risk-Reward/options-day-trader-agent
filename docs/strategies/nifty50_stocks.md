@@ -4,7 +4,8 @@
 
 ## Question
 
-Pritam asked for Indian stocks in the signals, with entries only above 75%. The confidence is the share of trades
+Pritam asked for Indian stocks in the signals, with entries only above 75%. Later that day the limit became
+55% or above, which no rule reaches either. The confidence is the share of trades
 with a profit after costs in a test, and the average result must be positive too. Do the NIFTY rules, or a
 known rule that wins often, reach that on shares with Rs 10,000 per trade?
 

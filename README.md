@@ -182,12 +182,16 @@ next to Nifty's own. The result is in `heavyweights.json`, and the day's reading
 (`docs/strategies/heavyweights.md`). `python -m odta.nifty_signals --top7` prints one reading at any time,
 also next to `main.py`.
 
-**Log of signals above 55% confidence.** Two tables in `~/.odta/signals` open in Excel:
+**When it trades.** Only at 55% confidence or more, and only if the rule made a profit on average in its test.
+The limit is `LIMIT` in `odta/monitor/confidence.py`. A signal below it is shown as SKIP and recorded to its
+exit, and the agent does not buy it, not even on paper. No rule reaches the limit now.
 
-- `signal-log.csv`: one row per signal above 55%, by date, with entry, stop-loss, exit, result, and the
+**Log of signals at 55% confidence or above.** Two tables in `~/.odta/signals` open in Excel:
+
+- `signal-log.csv`: one row per signal at 55% or above, by date, with entry, stop-loss, exit, result, and the
   market at the entry: Nifty, trend, support, resistance, India VIX, option chain and open interest.
 - `market-log.csv`: one row per day with the same market details, the number of signals and the highest
-  confidence, so a day without a signal above 55% is on record too.
+  confidence, so a day without such a signal is on record too.
 
 Confidence is the rule's win rate in its backtest after costs. The highest is 45% now, so
 `signal-log.csv` stays empty until a rule tests better. `python -m odta.signal_log` rebuilds both tables.

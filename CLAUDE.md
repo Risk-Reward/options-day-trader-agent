@@ -125,6 +125,10 @@ daily_session (SequentialAgent)
 - `entry_exit_pair` lost money in its test. It is shown with `tradable: false` and must not be bought
 - `RiskManager` accepts a NIFTY buy only for a current signal, once per signal, and records the stop in the same step. `nifty.entries: none` shows signals and buys nothing
 
+**NIFTY 50 shares** (`stock_signals` in config.yaml):
+- `odta/stock_signals.py` runs the FADE, STACK and PIVOT rules on the 50 shares after every five-minute candle, next to the NIFTY signals. It also runs alone: `python -m odta.stock_signals`. Files: `stocks-latest.json` and `YYYY-MM-DD-stocks.jsonl` in `~/.odta/signals`
+- `odta/strategy/stock_setups.py` holds the share list, the tested win rates and the INDmoney costs. Every rule lost money on shares (`docs/strategies/nifty50_stocks.md`), so nothing buys from these signals
+
 **Risk Guardrails (Hardcoded, Non-Overridable):**
 - Enforced in `odta/risk/callbacks.py` via `before_tool_callback` on trader_agent
 - Blocks new entries if: daily loss >= Rs 5,000 OR 2 positions are open. A sell that closes a position is never blocked by a limit

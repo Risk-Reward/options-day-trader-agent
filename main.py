@@ -17,6 +17,7 @@ from odta.db.schema import initialize_database
 from odta.market_data import MarketDataError, refresh as refresh_market_data
 from odta.risk.instruments import largest_lot_size
 from odta.risk.stop_watcher import StopWatcher
+from odta.stock_signals import StockSignals
 from odta.utils.logger import setup_logger
 from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
 
@@ -114,6 +115,12 @@ async def main():
         book = root_agent.find_agent("square_off").book
         signal_task = asyncio.create_task(signals.run(ready=lambda: book.is_connected))
 
+    stock_task = None
+    if config.stock_signals.enabled and config.mode == "paper" and config.broker.name == "indmoney":
+        stock_book = root_agent.find_agent("square_off").book
+        stock_signals = StockSignals(stock_book.call, config.stock_signals.capital)
+        stock_task = asyncio.create_task(stock_signals.run(ready=lambda: stock_book.is_connected))
+
     monitor = None
     if config.monitor.enabled and config.mode == "paper":
         monitor = TradeMonitor(root_agent.find_agent("square_off").book, config, read_watchlist)
@@ -171,6 +178,9 @@ async def main():
     finally:
         if stop_watcher:
             await stop_watcher.stop()
+        if stock_task:
+            stock_task.cancel()
+            await asyncio.gather(stock_task, return_exceptions=True)
         if signal_task:
             signal_task.cancel()
             await asyncio.gather(signal_task, return_exceptions=True)

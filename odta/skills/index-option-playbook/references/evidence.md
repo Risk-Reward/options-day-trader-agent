@@ -72,6 +72,12 @@ NIFTY, 24 May 2021 to 2023 (the overnight call to 2 July 2026). Rules and the se
 | Entry and exit pair, 1-minute candles | 315 | -132 | -207 to -44 |
 | Call bought at 15:15, sold at 09:20 | 1,200 | -97 | -262 to 72 |
 
+## Held for 5 to 10 days
+
+Ten variants in `docs/strategies/multi_day.md`, none passed. The best was a move out of a quiet market, bought as an option of up to 145
+points and held five days: Rs 726 a trade in 2021 to 2026 (54 trades, 95% range -1,216 to 2,987) and Rs 1,025 on older and newer years
+(82 trades, -737 to 2,900). It wins 35% of the time. You cannot hold overnight, so you cannot trade it.
+
 ## J Law pullback, index only
 
 Uptrend, then a pullback to the 20-day average. Move from 09:31, in % of the index, before any option

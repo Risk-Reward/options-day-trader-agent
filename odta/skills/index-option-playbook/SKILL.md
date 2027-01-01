@@ -5,7 +5,7 @@ description: Tested rules for buying NIFTY, BANKNIFTY and SENSEX options intrada
 
 # Index option playbook
 
-You can only buy options, 1 lot per order, and everything closes at square-off. Forty setups were
+You can only buy options, 1 lot per order, and everything closes at square-off. Fifty setups were
 tested on real option prices with those charges. **None has passed**, so the default is no index
 option trade. Numbers are in `references/evidence.md`, and sources in `references/sources.md`.
 
@@ -40,6 +40,8 @@ Do not enter on any of these alone, whatever the source claims:
 - 5-minute entries, pullback or breakout, in the direction of the 15-minute averages
 - The entry and exit pair on 1-minute candles
 - A call bought at 15:15 and sold the next morning
+- Options held 5 to 10 days on a 55-day trend, a jump in India VIX, a break from a quiet market, futures open
+  interest, or market breadth
 
 Straddle, strangle, iron fly, iron condor, credit spread, calendar and ratio trades need a sold leg.
 You cannot place them, so do not copy one leg of them.

@@ -97,7 +97,7 @@ Data kept aside, 2024 to 2 July 2026:
 - **1-minute candles did not rescue the pair.** It lost Rs 132 a trade, against Rs 181 on 5-minute candles with a
   Rs 5,000 limit. The two figures cover different years and limits.
 - The monthly spreads are unproven rather than ruled out: 60 trades are too few to see an edge under about Rs 3,000.
-- No rule reached the older NSE data kept aside, so 2010 to May 2021 and July to December 2026 are still unused.
+- No rule reached the older NSE data kept aside, so these 14 rules left 2010 to May 2021 and July to December 2026 unused.
 
 ## Rs 10,000
 

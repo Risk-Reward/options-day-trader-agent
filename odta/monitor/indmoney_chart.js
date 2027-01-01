@@ -151,7 +151,8 @@ async (input) => {
       const end = Math.floor((now + 19800) / 86400) * 86400 - 19800 + minute * 60;
       return Math.floor((end - 1) / size) * size;
     };
-    wanted[key + ' in'] = {kind: call ? 'arrow_up' : 'arrow_down', price: p.entry, time: at(p.minute), color: planColor[p.side], text: name + ' entry'};
+    wanted[key + ' in'] = {kind: call ? 'arrow_up' : 'arrow_down', price: p.entry, time: at(p.minute), color: planColor[p.side],
+                          text: p.reason ? name + ' entry' : ''}  // the line of an open pair has the text;
     if (p.reason) {
       wanted[key + ' out'] = {kind: call ? 'arrow_down' : 'arrow_up', price: p.exit, time: at(p.exit_minute), color: '#6b7280', text: `${name} exit: ${p.reason}`};
     } else {
@@ -162,10 +163,11 @@ async (input) => {
   }
 
   // Labels: trades in the middle, levels at the right, and elsewhere if another label is too close.
-  let span = Math.max(...rows.slice(-75).map(r => r.h)) - Math.min(...rows.slice(-75).map(r => r.l));
+  let top = Infinity, span = Math.max(...rows.slice(-75).map(r => r.h)) - Math.min(...rows.slice(-75).map(r => r.l));
   try {
     const seen = chart.getPanes()[0].getMainSourcePriceScale().getVisiblePriceRange();
     span = seen.to - seen.from;
+    top = seen.to;
   } catch (e) {}
   const height = Math.max(span, 1) * 20 / Math.max(frame.clientHeight - 120, 200), taken = [];
   const lines = Object.values(wanted).filter(w => w.kind === 'line');
@@ -173,7 +175,8 @@ async (input) => {
   const order = {center: ['center', 'left', 'right'], right: ['right', 'left', 'center']};
   for (const line of lines.sort((a, b) => rank(a) - rank(b) || b.price - a.price)) {
     const slots = order[line.align].flatMap(align => [[align, 'bottom', 0.5], [align, 'top', -0.5]]);
-    const free = ([align, , side]) =>
+    const free = ([align, , side]) =>  // the chart's title and indicator names are at the top left
+      !(align === 'left' && line.price + side * height > top - 4.5 * height) &&
       taken.every(t => t.align !== align || Math.abs(t.at - line.price - side * height) >= height * 0.95);
     const [align, vertical, side] = slots.find(free) || slots[0];
     Object.assign(line, {align, vertical});
@@ -206,12 +209,18 @@ async (input) => {
     box.style.cssText = 'position:fixed;z-index:99999;padding:2px 8px;border-radius:4px;max-height:30px;overflow:hidden;' +
       'background:#131722;color:#fff;font:11px/15px sans-serif;pointer-events:none';
     document.body.appendChild(box);
+    // Between the range buttons and the clock in the chart's bottom bar, where it covers nothing.
+    // Often, because the chart moves when the page is scrolled or the window changes size.
+    const follow = () => {
+      const place = document.querySelector('iframe[id^=tradingview]')?.getBoundingClientRect();
+      if (!place) return;
+      box.style.left = place.left + 325 + 'px';
+      box.style.right = innerWidth - place.right + 265 + 'px';
+      box.style.top = place.bottom - 36 + 'px';
+    };
+    follow();
+    setInterval(follow, 300);
   }
-  const place = frame.getBoundingClientRect();
-  // Between the range buttons and the clock in the chart's bottom bar, where it covers nothing
-  box.style.left = place.left + 325 + 'px';
-  box.style.right = innerWidth - place.right + 265 + 'px';
-  box.style.top = place.bottom - 36 + 'px';
   const candle = day(lastCandle.t) === today ? clock(lastCandle.t) : ist(lastCandle.t).slice(0, 16).replace('T', ' ');
   box.textContent = `PAPER ONLY. In tests this plan lost Rs 174 to 181 per trade. ${plan.note} | Candle ${candle} | ${input.status}`;
   const source = {1: 60, 5: 300}[chart.resolution()];

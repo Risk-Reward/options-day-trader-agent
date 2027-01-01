@@ -219,12 +219,22 @@ def test_open_and_closed_plan_pairs(run, page):
     pair = {"side": "PE", "minute": 600, "entry": 25020, "stop": 25031, "target": 24980,
             "exit_minute": None, "exit": None, "reason": None}
     run(planned={"note": "", "waiting": [], "pairs": [pair]})
-    assert {"PLAN PE entry", "PLAN PE stop-loss", "PLAN PE target, or exit at 15:00"} <= {
+    assert {"PLAN PE entered here on paper", "PLAN PE stop-loss", "PLAN PE target, or exit at 15:00"} <= {
         t.split(" (")[0] for t in texts(page)}
     closed = pair | {"exit_minute": 615, "exit": 24980, "reason": "target"}
     run(planned={"note": "", "waiting": [], "pairs": [closed]})
-    assert "PLAN PE exit: target" in texts(page) and "PLAN PE stop-loss" not in texts(page)
+    assert {"PLAN PE entry", "PLAN PE exit: target"} <= set(texts(page)) and "PLAN PE stop-loss" not in texts(page)
 
 
 def test_sizes_without_five_minutes_give_no_plan(run):
     assert todays_plan(run(view=("15", 5))["candles"]) is None
+
+
+def test_status_box_follows_the_chart_when_the_page_scrolls(run, page):
+    page.evaluate("document.body.style.height = '3000px'")
+    run()
+    page.evaluate("scrollTo(0, 60)")
+    page.wait_for_timeout(700)
+    gap = page.evaluate("document.querySelector('iframe').getBoundingClientRect().bottom"
+                        " - document.getElementById('odta-status').getBoundingClientRect().top")
+    assert abs(gap - 36) < 1

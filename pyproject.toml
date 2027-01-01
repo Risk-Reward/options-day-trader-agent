@@ -40,7 +40,7 @@ phase2 = [
 include = ["odta*"]
 
 [tool.setuptools.package-data]
-odta = ["skills/**/*.md", "monitor/*.html", "monitor/*.js", "monitor/vendor/*"]
+odta = ["skills/**/*.md", "monitor/*.html", "monitor/*.js", "monitor/vendor/*", "zones/web/*"]
 
 [tool.ruff]
 line-length = 100

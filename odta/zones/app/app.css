@@ -1,0 +1,47 @@
+/* Only what Astryx has no component for: the map, the chart and the two bars. */
+:root {
+  --up: #2c9fd6;
+  --down: #e8607e;
+  --mark: #f2c879;
+  --rule: #46344f;
+  --soft: #c9b8d6;
+}
+html, body { overflow-x: clip; }
+.page { max-width: 1240px; margin-inline: auto; padding: 16px 16px 48px; width: 100%; }
+.num { font-variant-numeric: tabular-nums; text-align: end; }
+.rise { color: var(--up); }
+.fall { color: var(--down); }
+.map { display: block; width: 100%; height: clamp(230px, 38vh, 360px); }
+.map a { outline: none; }
+.map circle { cursor: pointer; }
+.map a:hover circle, .map a:focus-visible circle { stroke: #fff; stroke-width: 2; }
+.map text { fill: var(--soft); font-size: 12px; }
+.map line { stroke: var(--rule); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; }
+.figures { display: grid; grid-template-columns: 92px 44px; gap: 12px; align-items: center; }
+.score { display: grid; gap: 5px; }
+.bar { height: 3px; background: var(--rule); }
+.bar i { display: block; height: 100%; }
+.bg-rise { background: var(--up); }
+.bg-fall { background: var(--down); }
+.sector { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) 66px; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--rule); padding-block: 8px; }
+section > .sector:first-child { border-top: 0; }
+.middle { position: relative; height: 12px; }
+.middle::before { content: ""; position: absolute; inset-block: -5px; left: 50%; width: 1px; background: var(--soft); }
+.middle i { position: absolute; inset-block: 0; }
+.chart { height: clamp(330px, 56vh, 560px); margin-inline: -16px; }
+.key { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.key i { display: inline-block; width: 18px; height: 10px; margin-inline-end: 6px; border: 1px solid; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 16px 24px; margin: 0; }
+.facts dd { margin: 0; }
+.places { padding-block: 8px 0; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--rule); padding-block: 8px; }
+.end { border-block: 1px solid var(--mark); padding-block: 16px; }
+.pin { max-width: 340px; margin: 14vh auto 0; padding: 16px; }
+@media (max-width: 700px) {
+  .pair, .two { grid-template-columns: minmax(0, 1fr); }
+  .pair h2 { display: none; } /* the switch above names the side */
+  .pair[data-side="1"] > :last-child, .pair[data-side="-1"] > :first-child { display: none; }
+}
+@media (min-width: 701px) { .phone { display: none; } }

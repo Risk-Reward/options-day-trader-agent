@@ -29,7 +29,8 @@ PLAYBOOK = SKILLS / "index-option-playbook"
 NIFTY_SKILLS = [
     SKILLS / name
     for name in ("nifty-levels", "nifty-market-state", "nifty-fake-move",
-                 "nifty-entry-exit-pair", "nifty-risk")
+                 "nifty-entry-exit-pair", "nifty-option-chain",
+                 "nifty-heavyweights", "nifty-risk")
 ]
 
 

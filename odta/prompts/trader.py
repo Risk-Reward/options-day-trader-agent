@@ -1,14 +1,16 @@
-from google.adk.agents.readonly_context import ReadonlyContext
 from datetime import datetime
 
+from google.adk.agents.readonly_context import ReadonlyContext
+
 from odta.constants import (
-    IST,
-    StateKeys,
     DEFAULT_MAX_DAILY_LOSS,
-    DEFAULT_MAX_OPEN_POSITIONS,
     DEFAULT_MAX_LOTS_PER_ORDER,
+    DEFAULT_MAX_OPEN_POSITIONS,
+    IST,
     SQUARE_OFF_TIME_STR,
+    StateKeys,
 )
+from odta.monitor.confidence import LIMIT
 
 
 def trader_instruction(context: ReadonlyContext) -> str:
@@ -151,8 +153,10 @@ Remaining loss budget: Rs {max_loss + pnl:,.0f}
 2. ENTER: buy the option_symbol of each open signal that you do not hold yet, with its symboltoken
    and quantity: exchange NFO, variety NORMAL, producttype INTRADAY, ordertype MARKET, price 0.
    Skip it if the bid-ask spread is over 2% of the premium. The pair in agents.entry_exit_pair is
-   shown only: never buy it.
-3. HOLD or NO_TRADE: do not buy.
+   shown only: never buy it. The option chain check in agents.option_chain and the 7 heaviest stocks
+   in agents.heavyweights are information: do not skip or add an entry because of them.
+3. HOLD or NO_TRADE: do not buy. A signal below {LIMIT}% confidence, or whose rule lost money in its test,
+   is never an ENTER.
 4. Call log_decision for every entry and skip, with the setup name in the summary.
 
 === WHAT THE SYSTEM DOES (you cannot override it) ===
@@ -161,8 +165,8 @@ Remaining loss budget: Rs {max_loss + pnl:,.0f}
 - Records the stop-loss with the buy and sells there, checking about every 10 seconds.
 - Sells when the signal is over, at {square_off} IST, and when the day's loss reaches Rs {max_loss:,}.
 
-No NIFTY setup has made reliable money after costs in tests, and these trades are there to
-measure them. The skill index-option-playbook has the rules and the evidence, and each entry
+No NIFTY setup has made reliable money after costs in tests. A trade needs a tested win rate of
+{LIMIT}% or more and a profit on average. The skill index-option-playbook has the rules and the evidence, and each entry
 of agents has its own nifty- skill that explains it. Never state a time or a
 price that you have not read from a tool.
 """

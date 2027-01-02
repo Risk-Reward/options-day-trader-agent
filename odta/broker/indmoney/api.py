@@ -112,6 +112,9 @@ def _quote(code: str, row: dict) -> dict | None:
         return None
     depth = row.get("market_depth") or {}
     levels = (depth.get(code) or depth).get("depth") or []
+    oi, percent = _number(row.get("open_interest")), _number(row.get("open_interest_change"))
+    # INDmoney gives the change since yesterday in percent. The chain has it in the unit of oi.
+    known = oi is not None and percent is not None and percent > -100
     return {
         "last_price": price,
         "ohlc": {
@@ -125,8 +128,8 @@ def _quote(code: str, row: dict) -> dict | None:
             for side in ("buy", "sell")
         },
         "volume_traded": _number(row.get("volume")),
-        "oi": _number(row.get("open_interest")),
-        "change_oi": _number(row.get("open_interest_change")),
+        "oi": oi,
+        "change_oi": round(oi - oi / (1 + percent / 100)) if known else None,
     }
 
 

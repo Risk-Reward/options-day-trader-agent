@@ -10,6 +10,7 @@ from google.genai import types
 from odta.broker.indmoney import login as indmoney_login
 from odta.broker.indmoney.session import IndmoneyError
 from odta.broker.paytm import session as paytm_session
+from odta import companions
 from odta.agents.root_agent import build_root_agent
 from odta.models.config import load_config
 from odta.monitor.trade_chart import TradeMonitor
@@ -17,6 +18,7 @@ from odta.db.schema import initialize_database
 from odta.market_data import MarketDataError, refresh as refresh_market_data
 from odta.risk.instruments import largest_lot_size
 from odta.risk.stop_watcher import StopWatcher
+from odta.stock_signals import StockSignals
 from odta.utils.logger import setup_logger
 from odta.constants import IST, StateKeys, DEFAULT_MONITORING_INTERVAL
 
@@ -46,6 +48,10 @@ async def main():
     print(f"Mode: {config.mode.upper()}")
     print(f"{'='*80}\n")
 
+    opened = {}
+    if config.mode == "paper" and config.universe == "nifty":
+        opened = companions.start(config.companions)
+
     # Add the latest prices, lot sizes and ban list from NSE
     try:
         result = refresh_market_data(config.database.path)
@@ -58,6 +64,8 @@ async def main():
     # Initialize database (create new tables if needed)
     initialize_database(config.database.path)
     logger.info(f"Database initialized: {config.database.path}")
+
+    companions.warn_about_stopped(opened)
 
     if largest_lot_size() == 0:
         logger.warning("No lot sizes in the database: every order will be rejected.")
@@ -113,6 +121,12 @@ async def main():
         # The agent opens the broker connection, as for the stop watcher.
         book = root_agent.find_agent("square_off").book
         signal_task = asyncio.create_task(signals.run(ready=lambda: book.is_connected))
+
+    stock_task = None
+    if config.stock_signals.enabled and config.mode == "paper" and config.broker.name == "indmoney":
+        stock_book = root_agent.find_agent("square_off").book
+        stock_signals = StockSignals(stock_book.call, config.stock_signals.capital)
+        stock_task = asyncio.create_task(stock_signals.run(ready=lambda: stock_book.is_connected))
 
     monitor = None
     if config.monitor.enabled and config.mode == "paper":
@@ -171,6 +185,9 @@ async def main():
     finally:
         if stop_watcher:
             await stop_watcher.stop()
+        if stock_task:
+            stock_task.cancel()
+            await asyncio.gather(stock_task, return_exceptions=True)
         if signal_task:
             signal_task.cancel()
             await asyncio.gather(signal_task, return_exceptions=True)

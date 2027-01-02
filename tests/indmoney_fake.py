@@ -69,8 +69,16 @@ def fno_csv(symbol_format="{t}{d:%y}{m}{d:%d}{k}{s}", expiry_format="%Y-%m-%d %H
                     "TRADING_SYMBOL": f"NIFTY-{expiry:%b%Y}-{strike}-{side}",
                     "EXPIRY_DATE": expiry.strftime(expiry_format),
                     "STRIKE_PRICE": f"{strike:.5f}", "OPTION_TYPE": side})
-    rows.append(rows[-1] | {"SECURITY_ID": 1, "TRADING_SYMBOL": "BANKNIFTY-Jan2027-50000-CE"})
-    rows.append(rows[-2] | {"SECURITY_ID": 2, "TRADING_SYMBOL": "NIFTY-Xyz2027-25100-CE"})
+    # A guess, by the form of the option rows: no futures row of the real list has been seen
+    for number, (name, kind) in enumerate({"RELIANCE": "FUTSTK", "NIFTY": "FUTIDX",
+                                           "BANKNIFTY": "FUTIDX"}.items()):
+        for n, expiry in enumerate((EXPIRED, EXPIRY, EXPIRY + timedelta(days=28))):
+            rows.append(rows[0] | {
+                "INSTRUMENT_NAME": kind, "SECURITY_ID": 90000 + 10 * number + n, "OPTION_TYPE": "XX",
+                "TRADING_SYMBOL": f"{name}-{expiry:%b%Y}-FUT", "STRIKE_PRICE": "-0.01000",
+                "EXPIRY_DATE": expiry.strftime(expiry_format)})
+    rows.append(rows[-10] | {"SECURITY_ID": 1, "TRADING_SYMBOL": "BANKNIFTY-Jan2027-50000-CE"})
+    rows.append(rows[-11] | {"SECURITY_ID": 2, "TRADING_SYMBOL": "NIFTY-Xyz2027-25100-CE"})
     return _csv(rows)
 
 
@@ -91,6 +99,7 @@ class FakeIndmoney:
     def __init__(self):
         self.option_price = 100.0
         self.prices = {"NIDX_40000001": 24000.0, "NSE_2885": 1501.0}
+        self.quotes: dict[str, dict] = {}  # code -> fields that differ
         self.tokens = {"token"}
         self.candles: dict[str, list] = {}  # code -> [(datetime, open, high, low, close, volume)]
         self.requests: list[tuple[str, str]] = []
@@ -167,7 +176,7 @@ class FakeIndmoney:
                      "sell": {"quantity": "6.00", "price": f"{price + 0.5:,.2f}"}}
             quote["market_depth"] = {code: {"aggregate": {}, "depth": [level]}}
         if code.startswith("NFO"):
-            quote |= {"open_interest": 1000, "open_interest_change": 10}
+            quote |= {"open_interest": 1000, "open_interest_change": 10} | self.quotes.get(code, {})
         return quote
 
     def close(self):

@@ -1,6 +1,7 @@
 """A live chart page of the paper trades: entry, stop-loss, target and exit.
 
-It also warns of likely fake moves in the main indices, the watchlist and the traded stocks.
+It also shows support and resistance, and warns of likely fake moves, in the configured indices,
+the traded stocks and, if switched on, the watchlist.
 
 It runs inside the agent's process, because DuckDB lets only one program open the database.
 It only reads. A failure here is logged and shown on the page, and never stops trading.
@@ -16,10 +17,13 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import duckdb
+
 from odta.broker.paytm.session import home
 from odta.constants import IST, MARKET_CLOSE, MARKET_OPEN
+from odta.db.connection import get_db_connection
 from odta.monitor.fake_moves import Bar, find_fake_moves, five_minute_bars
-from odta.risk.instruments import stocks_named_in
+from odta.risk.instruments import stocks_named_in, underlying_of
 from odta.risk.position_book import BrokerError
 from odta.tools.paper_tracker import get_trades_for_chart
 
@@ -30,10 +34,16 @@ PAGE = Path(__file__).with_name("page.html")
 STOP_SECONDS = 30  # a broker that does not answer must not keep the agent from ending
 ALERT_MINUTES = 15  # how long a fake move stays highlighted
 MAX_WATCHED = 8  # the watchlist is free text from the model, so it may name many stocks
+LIBRARY = Path(__file__).with_name("vendor") / "lightweight-charts.js"
+LIBRARY_TAG = '<script src="/lightweight-charts.js"></script>'
 DATA_SLOT = "/*DATA*/null"
 
 # Shown even without a trade in them. Brokers write the names differently.
 INDICES = {"NIFTY 50": {"NIFTY50", "NIFTY"}, "NIFTY BANK": {"NIFTYBANK", "BANKNIFTY"}}
+
+
+# The names that option symbols use for the indices
+INDEX_UNDERLYINGS = {"NIFTY": "NIFTY 50", "BANKNIFTY": "NIFTY BANK"}
 
 
 def _minute(at: datetime) -> float:
@@ -117,7 +127,10 @@ class TradeMonitor:
     def _publish(self, data: dict) -> None:
         self._json = json.dumps(data).encode()
         saved = json.dumps(data | {"saved": True}).replace("<", "\\u003c")
+        # The saved page carries the library, so that it also opens without the agent
+        library = f"<script>{LIBRARY.read_text(encoding='utf-8')}</script>"
         page = PAGE.read_text(encoding="utf-8").replace(DATA_SLOT, saved)
+        page = page.replace(LIBRARY_TAG, library)
         path = self.saved_page()
         partial = path.with_suffix(".part")
         partial.write_text(page, encoding="utf-8")
@@ -132,6 +145,8 @@ class TradeMonitor:
                     body, kind = monitor._json, "application/json"
                 elif self.path == "/":
                     body, kind = PAGE.read_bytes(), "text/html; charset=utf-8"
+                elif self.path == "/lightweight-charts.js":
+                    body, kind = LIBRARY.read_bytes(), "text/javascript; charset=utf-8"
                 else:
                     return self.send_error(404)
                 self.send_response(200)
@@ -161,9 +176,11 @@ class TradeMonitor:
         trades = [await self._trade(r, now, connected, problems) for r in rows]
         markets = []
         if connected:
-            watchlist = str(await self._read_watchlist() or "") if self._read_watchlist else ""
-            stocks = [r["symbol"] for r in rows] + stocks_named_in(watchlist)[:MAX_WATCHED]
-            for name in dict.fromkeys([*INDICES, *stocks]):
+            settings = self._config.monitor
+            names = settings.indices + [t["market"] for t in trades]
+            if settings.watchlist and self._read_watchlist:
+                names += stocks_named_in(str(await self._read_watchlist() or ""))[:MAX_WATCHED]
+            for name in dict.fromkeys(names):
                 try:
                     markets.append(await self._market(name, now))
                 except BrokerError as e:
@@ -183,6 +200,7 @@ class TradeMonitor:
             "trades": trades[::-1],  # newest first
             "markets": markets,
             "alerts": alerts,
+            "index_options": self._trades_index_options(),
             "problems": problems,
         }
 
@@ -234,6 +252,7 @@ class TradeMonitor:
             "id": row["id"],
             "option": row["option_symbol"],
             "symbol": row["symbol"],
+            "market": INDEX_UNDERLYINGS.get(row["symbol"], row["symbol"]),
             "quantity": row["quantity"],
             "entry": row["entry_price"],
             "entry_minute": minute(row["entry_time"]),
@@ -257,7 +276,32 @@ class TradeMonitor:
             "symbol": name,
             "candles": [self._candle(b) for b in bars],
             "fake_moves": [asdict(m) for m in moves],
+            "previous_day": self._previous_day(name, now),
         }
+
+    @staticmethod
+    def _trades_index_options() -> bool:
+        """Whether the risk checks accept a NIFTY option. The page says so if they do not."""
+        return underlying_of("NIFTY26JAN2725000CE") is not None
+
+    @staticmethod
+    def _previous_day(name: str, now: datetime) -> dict | None:
+        """High and low of the last trading day in the market database."""
+        table, column = (
+            ("index_ohlcv", "index_name") if name in INDICES else ("daily_ohlcv", "symbol")
+        )
+        try:
+            row = get_db_connection().execute(
+                f"SELECT date, high, low FROM {table} WHERE UPPER({column}) = ? AND date < ? "
+                "ORDER BY date DESC LIMIT 1",
+                [name, now.date()],
+            ).fetchone()
+        except duckdb.Error as e:
+            logger.debug("No previous day for %s: %s", name, e)
+            return None
+        if not row or not row[1] or not row[2]:
+            return None
+        return {"date": str(row[0])[:10], "high": float(row[1]), "low": float(row[2])}
 
     async def _token(self, name: str) -> str:
         """The broker's token of an index, or of the share behind an option."""

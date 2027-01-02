@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 import yaml
 
 from odta.constants import (
@@ -47,12 +47,28 @@ class NiftyConfig(BaseModel):
     entries: Literal["signals", "none"] = "signals"
 
 
+class StockSignalsConfig(BaseModel):
+    """Signals on the NIFTY 50 shares (odta/stock_signals.py). Shown only, nothing buys from them."""
+
+    enabled: bool = True
+    capital: float = Field(default=10_000, gt=0)  # Rs per trade, for the quantity and the costs
+
+
 class MonitorConfig(BaseModel):
     """The live chart page. It runs in paper mode only."""
 
     enabled: bool = True
     host: str = "127.0.0.1"  # "0.0.0.0" also lets phones on the same Wi-Fi open it
     port: int = 8765
+    indices: list[Literal["NIFTY 50", "NIFTY BANK"]] = ["NIFTY 50"]
+    watchlist: bool = False  # also chart the stocks on the day's watchlist
+
+
+class CompanionsConfig(BaseModel):
+    """What main.py opens beside the agent, in paper mode with universe: nifty only."""
+
+    chart: bool = True  # INDmoney's Nifty chart in Edge with the agent's marks
+    zone_desk: bool = True  # the app with order blocks and all signals, also for the phone
 
 
 class AppConfig(BaseModel):
@@ -65,6 +81,8 @@ class AppConfig(BaseModel):
     # What the agent works on: F&O stocks, or only NIFTY index options (paper mode, INDmoney)
     universe: Literal["stocks", "nifty"] = "stocks"
     nifty: NiftyConfig = NiftyConfig()
+    stock_signals: StockSignalsConfig = StockSignalsConfig()
+    companions: CompanionsConfig = CompanionsConfig()
     mode: str = "paper"
 
     @model_validator(mode="after")

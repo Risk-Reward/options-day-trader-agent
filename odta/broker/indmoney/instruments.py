@@ -15,13 +15,13 @@ from datetime import date, datetime
 from odta.broker.indmoney.api import download_instruments
 from odta.broker.indmoney.session import IndmoneyError
 from odta.broker.paytm.instruments import Instrument, SecurityMaster, _parse_expiry
-from odta.broker.paytm.session import home
+from odta.broker.paytm.session import PaytmError, home
 from odta.constants import IST
 
 logger = logging.getLogger("odta.indmoney")
 
 SOURCES = ("equity", "fno", "index")
-PREFIXES = {"EQUITY": "NSE", "OPTION": "NFO", "INDEX": "NIDX"}
+PREFIXES = {"EQUITY": "NSE", "OPTION": "NFO", "FUTURE": "NFO", "INDEX": "NIDX"}
 
 _MONTH = "JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC"
 # What follows the ticker: "26AUG25...", "-Aug2026-..." or " 25 AUG ...". Without this check,
@@ -67,10 +67,16 @@ def _expiry(text: str) -> date:
 class IndmoneyMaster(SecurityMaster):
     """Built from the three lists: {"equity": csv, "fno": csv, "index": csv}."""
 
+    def futures(self, underlying: str) -> list[IndInstrument]:
+        """For their open interest only: search and orders do not find them."""
+        return self._futures.get(underlying, [])
+
     def _read(self, texts: dict[str, str]) -> None:
         shares = [r for r in _rows(texts["equity"]) if (r.get("SERIES") or "EQ") == "EQ"]
         tickers = self._read_shares(shares)
-        self._read_options(_rows(texts["fno"]), tickers)
+        contracts = _rows(texts["fno"])
+        self._read_options(contracts, tickers)
+        self._read_futures(contracts, tickers)
         # The index list's second column is headed SEGMENT but holds the name.
         for row in list(csv.reader(io.StringIO(texts["index"])))[1:]:
             if len(row) >= 3 and row[0].strip() == "NSE":
@@ -141,6 +147,35 @@ class IndmoneyMaster(SecurityMaster):
                 "%d options left out, no share or expiry matches them, such as %s",
                 len(unknown), sorted(unknown)[:3],
             )
+
+    def _read_futures(self, rows: list[dict], tickers: set[str]) -> None:
+        """Nothing that trades needs these, so a row that cannot be read is left out."""
+        self._futures: dict[str, list[IndInstrument]] = {}
+        today, unread = datetime.now(IST).date(), []
+        underlyings = {"FUTSTK": tickers, "FUTIDX": {"NIFTY"}}
+        for row in rows:
+            kind = row["INSTRUMENT_NAME"]
+            if kind not in underlyings:
+                continue
+            try:
+                split = _split(row["TRADING_SYMBOL"], underlyings[kind])
+                if split is None and kind == "FUTIDX":
+                    continue  # another index
+                expiry = _expiry(row["EXPIRY_DATE"])
+                if split is None or expiry.strftime("%b").upper() != split[1]:
+                    raise ValueError("no share or expiry matches")
+            except (PaytmError, ValueError):
+                unread.append(row["TRADING_SYMBOL"])
+                continue
+            if expiry >= today:
+                self._futures.setdefault(split[0], []).append(IndInstrument(
+                    row["SECURITY_ID"], "FUTURE", f"{split[0]}{expiry:%d%b%y}FUT".upper(),
+                    underlying=split[0], expiry=expiry,
+                ))
+        for contracts in self._futures.values():
+            contracts.sort(key=lambda i: i.expiry)
+        if unread:
+            logger.warning("%d futures left out, such as %s", len(unread), unread[:3])
 
 
 def load_master(token: str) -> IndmoneyMaster:

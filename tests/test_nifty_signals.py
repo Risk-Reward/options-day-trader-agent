@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -11,6 +12,7 @@ from google.adk.skills import load_skill_from_dir
 from odta.agents.trader import NIFTY_SKILLS
 from odta.constants import StateKeys
 from odta.models.config import AppConfig, GuardrailsConfig
+from odta.monitor import confidence
 from odta.nifty_signals import NiftySignals
 from odta.risk.callbacks import RiskManager
 from odta.risk.instruments import lot_size_of, underlying_of
@@ -25,6 +27,7 @@ from tests.trading_helpers import CE, order
 
 TODAY = datetime(2026, 2, 12)
 NIFTY_CE = "NIFTY17FEB2624000CE"
+REAL_RATES = dict(confidence.TESTED)
 
 
 def minutes(day, prices) -> list:
@@ -90,10 +93,29 @@ class Broker:
         ]}
 
 
+def chain_rows(puts=1000, calls=1000, **changes) -> list:
+    """10 strikes on each side of 23,950. changes: put_change, call_change, premium."""
+    return [
+        {"tradingsymbol": f"{k}{s}", "symboltoken": f"{k}{s}", "strike": k, "option_type": s,
+         "ltp": 100.0, "lot_size": 65, "previous_close": changes.get("before", 100.0),
+         "oi": (puts if s == "PE" else calls) + (500 if k == (23800 if s == "PE" else 24000) else 0),
+         "change_oi": changes.get("put_change" if s == "PE" else "call_change", 0)}
+        for k in range(23450, 24451, 50) for s in ("CE", "PE")
+    ]
+
+
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     monkeypatch.setenv("ODTA_HOME", str(tmp_path / "home"))
     return tmp_path / "home" / "signals"
+
+
+@pytest.fixture(autouse=True)
+def rules_that_pass(monkeypatch):
+    """The real win rates allow no trade, so these tests use rules that do."""
+    for rule in rules.EVIDENCE:
+        passing = replace(confidence.TESTED[rule], won=confidence.LIMIT, average=100)
+        monkeypatch.setitem(confidence.TESTED, rule, passing)
 
 
 def events(folder):
@@ -133,6 +155,23 @@ def test_enter_then_exit_at_the_target(folder, set_clock):
     assert (last["event"], last["exit_reason"], last["exit_premium"]) == ("EXIT", "target", 180)
     assert last["id"] == signal["id"]
     assert json.loads((folder / "latest.json").read_text())["checked_at"] == "2026-02-12T10:17:00"
+
+
+def test_a_signal_below_the_limit_is_recorded_and_never_bought(folder, set_clock, monkeypatch):
+    monkeypatch.setitem(confidence.TESTED, rules.PIVOT, REAL_RATES[rules.PIVOT])
+    prices = dip_and_recovery()[:31]
+    broker, clock = Broker(prices), set_clock(9, 46)
+    signals = NiftySignals(broker.call)
+    state = asyncio.run(signals.check())
+    assert (state["action"], state["open_signals"], signals.entries()) == ("NO_TRADE", [], [])
+    assert "SKIP 36%" in state["reason"] and "55% or more" in state["reason"]
+    assert state["agents"]["risk"]["loss_budget"] == 5000  # it uses none of the budget
+
+    clock.current += timedelta(minutes=31)
+    broker.today = minutes(TODAY, prices + [24200] * 31)
+    asyncio.run(signals.check())
+    pivot = [e for e in events(folder) if e["setup"] == rules.PIVOT]
+    assert [(e["event"], e["tradable"]) for e in pivot] == [("ENTER", False), ("EXIT", False)]
 
 
 def test_stop_loss_and_time_exits(folder, set_clock):
@@ -326,7 +365,8 @@ def test_risk_vetoes():
     assert team.contract_problem({"expiry": "2026-02-12"}, 100, TODAY.date()) is None
 
 
-def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock):
+def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock, monkeypatch):
+    monkeypatch.setitem(confidence.TESTED, rules.PIVOT, REAL_RATES[rules.PIVOT])
     prices = [*dip_below(23900, 8)]
     broker = Broker(prices)
     clock = set_clock(10, 30)
@@ -344,7 +384,8 @@ def test_the_pair_is_shown_with_its_exit_and_never_bought(folder, set_clock):
     assert {"index_stop", "index_target", "exit_rule"} <= shown["pair"].keys()
     assert not shown["pair"]["tradable"] and shown["pair"]["evidence"]["high"] < 0
     assert all(s["setup"] != team.PAIR for s in signals.entries() + state["open_signals"])
-    assert set(state["agents"]) == {"levels", "market_state", "fake_move", "entry_exit_pair", "risk"}
+    assert set(state["agents"]) == {"levels", "market_state", "fake_move", "entry_exit_pair", "option_chain",
+                                    "risk"}
 
     clock.current += timedelta(minutes=5)
     broker.today = minutes(TODAY, prices + [23880] * 5)
@@ -364,6 +405,83 @@ def test_after_a_loss_the_next_stop_is_nearer(folder, set_clock):
     state = asyncio.run(signals.check())
     signal = next(s for s in state["open_signals"] if s["setup"] == rules.PIVOT)
     assert signal["loss_at_stop"] == 3700  # Rs 5,000 less the Rs 1,300 lost
+
+
+def test_the_chain_check_is_recorded_and_blocks_nothing(folder, set_clock):
+    set_clock(9, 46)
+    broker = Broker(dip_and_recovery()[:31])
+    plain = broker.get_option_chain
+    state = asyncio.run(NiftySignals(broker.call).check())
+    assert state["agents"]["option_chain"]["CE"] == "unknown"  # this chain has no open interest
+    assert events(folder)[0]["chain_check"] == "unknown"
+
+    (folder / "2026-02-12.jsonl").unlink()
+    broker.get_option_chain = lambda **a: plain(**a) | {"contracts": chain_rows(puts=500, calls=1500)}
+    state = asyncio.run(NiftySignals(broker.call).check())
+    entry = next(e for e in events(folder) if e["setup"] == rules.PIVOT)
+    assert (state["action"], entry["side"], entry["chain_check"]) == ("ENTER", "CE", "against")
+    assert entry["chain"]["pcr"] < 0.8
+
+
+def test_the_largest_strikes_are_followed_through_the_day(folder, set_clock):
+    clock = set_clock(9, 46)
+    prices = dip_and_recovery()
+    broker = Broker(prices[:31])
+    plain, rows = broker.get_option_chain, chain_rows()
+    broker.get_option_chain = lambda **a: plain(**a) | {"contracts": rows}
+    signals = NiftySignals(broker.call)
+    asyncio.run(signals.check())
+    asyncio.run(signals.check())
+    saved = folder / "2026-02-12-oi.jsonl"
+    assert len(saved.read_text().splitlines()) == 1
+
+    clock.current += timedelta(minutes=5)
+    broker.today = minutes(TODAY, prices[:36])
+    next(r for r in rows if (r["strike"], r["option_type"]) == (24200, "CE"))["oi"] = 9000
+    state = asyncio.run(NiftySignals(broker.call).check())  # also after a restart
+    moved = state["agents"]["option_chain"]["shift"]
+    assert (moved["since"], moved["support"], moved["resistance"]) == ("09:46", 0, 200)
+    assert "resistance moved from 24,000 to 24,200" in moved["summary"]
+    assert len(saved.read_text().splitlines()) == 2
+
+    # It stays live after 15:00, when no entry is possible, and a failure there changes nothing else
+    clock.current = clock.current.replace(hour=15, minute=10)
+    state = asyncio.run(NiftySignals(broker.call).check())
+    assert (state["action"], state["agents"]["option_chain"]["time"]) == ("NO_TRADE", "15:10:00")
+    assert saved.read_text().splitlines()[-1].startswith('{"time": "15:10"')
+
+    def down(**a):
+        raise BrokerError("down")
+
+    broker.get_option_chain = down
+    assert "Past 15:00" in asyncio.run(NiftySignals(broker.call).check())["reason"]
+
+
+def test_the_heaviest_stocks_are_shown_and_change_no_signal(folder, set_clock, monkeypatch):
+    async def no_news(*args, **kwargs):
+        return {"status": "error", "reason": "down"}
+
+    monkeypatch.setattr("odta.nifty_signals.get_company_news", no_news)
+    set_clock(9, 46)
+    broker = Broker(dip_and_recovery()[:31])
+    row = {"future_change_percent": -1.0, "future_oi_change": 10, "call_oi_change": 9,
+           "put_oi_change": 1}
+    broker.get_build_up = lambda underlyings: {u: row for u in underlyings}
+    signals = NiftySignals(broker.call)
+
+    async def steps():
+        assert await signals.update_heavyweights() is None  # before the day has started
+        await signals.check()
+        await signals.update_heavyweights(with_news=True)
+        return await signals.check()
+
+    state = asyncio.run(steps())
+    assert (state["action"], state["open_signals"][0]["side"]) == ("ENTER", "CE")
+    found = state["agents"]["heavyweights"]
+    assert (found["group"], found["average"], found["agree"]) == ("PUT", -1.0, True)
+    assert found["news"] == {"problem": "down"}
+    assert json.loads((folder / "heavyweights.json").read_text())["group"] == "PUT"
+    assert len((folder / "2026-02-12-heavyweights.jsonl").read_text().splitlines()) == 1
 
 
 def test_every_agent_has_a_skill():

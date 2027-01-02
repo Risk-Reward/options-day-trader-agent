@@ -81,6 +81,14 @@ page. Prices do not need one, so leave the static IP empty.
 On Windows, double-click `start-agent.bat` each morning. It asks for the login if there is none and
 starts the agent. Nothing has to be copied from the website or into `.env`.
 
+It also opens two programs beside the agent, in paper mode with `universe: nifty`. Each runs on its own, so
+the agent goes on if one fails. Switch them off under `companions` in `config.yaml`.
+
+- **The marked INDmoney chart** in Edge (`chart.bat` opens it alone).
+- **Zone desk** (`zones.bat` opens it alone): order blocks, liquidity and traps on NIFTY and every F&O share,
+  with the agent's signals, planned entries, option chain, 7 heaviest stocks and signal log. It is a tab of the
+  chart's window, or http://localhost:8770. The agent's window shows the address and PIN for a phone on the same Wi-Fi.
+
 **Paytm Money** gives live prices with simulated orders. It cannot place real orders.
 
 1. Create an app in the [Paytm Money developer portal](https://developer.paytmmoney.com/). For the redirect address, use your own computer (`http://127.0.0.1:5000/`), because the login token is sent there.
@@ -175,6 +183,27 @@ exit in `~/.odta/signals/YYYY-MM-DD.jsonl`. It places no order. No setup has mad
 after costs, so use the signals for paper trading only. Do not run it next to `main.py`, which
 already writes the same files.
 
+**The 7 heaviest stocks.** In market hours, about every 5 minutes, it reads futures and option open interest
+of the 7 heaviest Nifty stocks, puts each in a CALL, PUT or neutral group, and weights them into one answer
+next to Nifty's own. The result is in `heavyweights.json`, and the day's readings in
+`YYYY-MM-DD-heavyweights.jsonl`. It is information only: in the test it did not show Nifty's next move
+(`docs/strategies/heavyweights.md`). `python -m odta.nifty_signals --top7` prints one reading at any time,
+also next to `main.py`.
+
+**When it trades.** Only at 55% confidence or more, and only if the rule made a profit on average in its test.
+The limit is `LIMIT` in `odta/monitor/confidence.py`. A signal below it is shown as SKIP and recorded to its
+exit, and the agent does not buy it, not even on paper. No rule reaches the limit now.
+
+**Log of signals at 55% confidence or above.** Two tables in `~/.odta/signals` open in Excel:
+
+- `signal-log.csv`: one row per signal at 55% or above, by date, with entry, stop-loss, exit, result, and the
+  market at the entry: Nifty, trend, support, resistance, India VIX, option chain and open interest.
+- `market-log.csv`: one row per day with the same market details, the number of signals and the highest
+  confidence, so a day without such a signal is on record too.
+
+Confidence is the rule's win rate in its backtest after costs. The highest is 45% now, so
+`signal-log.csv` stays empty until a rule tests better. `python -m odta.signal_log` rebuilds both tables.
+
 ### Watch the paper trades on a live chart
 
 In paper mode, `python main.py` also serves a chart page. Open <http://127.0.0.1:8765> on the same
@@ -185,6 +214,10 @@ the target, the exit and the P&L before charges.
   the price about every 10 seconds and sells the paper position at or below that level. The fill is
   the price it saw, which can be below the stop. This is for paper mode only: live mode has no
   automatic stop. The page says so when a position has no stop.
+- **Support and resistance:** the nearest one of each on NIFTY 50, NIFTY BANK, the watchlist and
+  the traded stocks, from today's closed 5-minute candles, so from about 09:40. The previous day's
+  high and low are shown when they are near. The agent trades stock options only, so the index
+  charts never show an entry, stop or exit.
 - **Likely fake moves:** a small dip below the last support that recovers, or the mirror case above
   resistance, in NIFTY 50, NIFTY BANK, the watchlist and the traded stocks. Each one is
   highlighted on the page and in the agent's window for 15 minutes. **Turn on pop-ups** also shows

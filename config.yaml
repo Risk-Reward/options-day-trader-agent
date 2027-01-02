@@ -21,6 +21,14 @@ universe: "nifty"  # NIFTY index options only, paper mode. "stocks" = F&O stock 
 nifty:
   entries: "signals"  # paper trade the calculated signals. "none" = only show the signals
 
+stock_signals:  # signals on the NIFTY 50 shares. Shown only, nothing is bought. Needs indmoney
+  enabled: true
+  capital: 10000  # Rs per trade
+
+companions:  # opened together with the agent, each on its own. If one fails, the agent goes on
+  chart: true  # INDmoney's Nifty chart in Edge, with all marks
+  zone_desk: true  # the app, on this laptop and on your phone
+
 news:
   source: "nse_filings"  # free. "google_search" needs billing on the Gemini API key
 
@@ -28,5 +36,7 @@ monitor:  # live chart of the paper trades, open it in a browser on this compute
   enabled: true
   host: "127.0.0.1"  # "0.0.0.0" also lets anyone on your Wi-Fi open it, such as your phone
   port: 8765
+  indices: ["NIFTY 50"]  # add "NIFTY BANK" to see it too
+  watchlist: false  # true also charts the stocks on the day's watchlist
 
 mode: "paper"

@@ -8,6 +8,7 @@ def trading_db(tmp_path, monkeypatch):
     """A temporary database, used in place of the configured one."""
     conn = make_database(tmp_path / "test.duckdb")
     for module in (
+        "odta.monitor.trade_chart",
         "odta.risk.callbacks",
         "odta.risk.instruments",
         "odta.risk.position_book",

@@ -1,0 +1,17 @@
+{
+  "name": "zone-desk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@astryxdesign/core": "0.7.36",
+    "@astryxdesign/theme-neutral": "0.7.36",
+    "@stylexjs/stylex": "0.19.0",
+    "esbuild": "0.25.12",
+    "lightweight-charts": "5.4.0",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  }
+}

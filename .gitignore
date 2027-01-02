@@ -64,3 +64,6 @@ node_modules/
 tmp/
 temp/
 *.tmp
+
+# Zone desk frontend packages
+node_modules/
